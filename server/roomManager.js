@@ -239,7 +239,6 @@ export class RoomManager {
       options: {
         includeNpc: true,
         includeJp: true,
-        includeCollab: false,
         secretMode: 'random',
         guessMode: 'sudden_death',
       },
@@ -527,10 +526,6 @@ export class RoomManager {
     }
     if (nextOptions.includeJp !== undefined && nextOptions.includeJp !== opts.includeJp) {
       opts.includeJp = nextOptions.includeJp;
-      changed = true;
-    }
-    if (nextOptions.includeCollab !== undefined && nextOptions.includeCollab !== opts.includeCollab) {
-      opts.includeCollab = nextOptions.includeCollab;
       changed = true;
     }
     if (nextOptions.secretMode !== undefined && nextOptions.secretMode !== opts.secretMode) {

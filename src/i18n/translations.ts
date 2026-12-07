@@ -38,6 +38,9 @@ export const TRANSLATIONS = {
     footerSchools: '{count} academies & factions',
     footerLeftClick: 'Left-click: flip card',
     footerRightClick: 'Right-click / 🔍: full dossier',
+    disclaimerText:
+      'Unofficial, non-commercial fan project. Blue Archive and all character illustrations, names, and logos are the property of NEXON Games Co., Ltd. No copyright infringement intended; any takedown request will be honored immediately.',
+    disclaimerContact: 'Contact / Takedown request',
 
     // Profile Picker
     profileModalTitle: 'Edit Sensei Profile',
@@ -83,8 +86,6 @@ export const TRANSLATIONS = {
     optNpcDesc: 'Arona, Plana, Rin, Yume, Akira, Suou, Beatrice, etc.',
     optJpTitle: 'Include JP-only characters',
     optJpDesc: 'Students released on JP server but not yet on Global.',
-    optCollabTitle: 'Include Collaboration characters',
-    optCollabDesc: 'Hatsune Miku & Railgun characters (Tokiwadai / Sakugawa).',
     optSecretTitle: 'Secret card selection',
     optSecretDesc: 'Random draw by SCHALE or free manual pick on the board.',
     secretRandom: 'Random',
@@ -139,7 +140,6 @@ export const TRANSLATIONS = {
     // Cards & Badges
     tagNpc: 'NPC',
     tagJp: 'JP',
-    tagCollab: 'COLLAB',
     tagGlobal: 'Global',
     tagJpOnly: 'JP Only',
     tagEliminated: 'Eliminated',
@@ -304,6 +304,9 @@ export const TRANSLATIONS = {
     footerSchools: '{count} 学園・組織',
     footerLeftClick: '左クリック：カードを伏せる',
     footerRightClick: '右クリック / 🔍：詳細プロフィール',
+    disclaimerText:
+      '本サイトは非公式・非営利のファンプロジェクトです。『ブルーアーカイブ』およびすべてのキャラクターイラスト・名称・ロゴの著作権は NEXON Games Co., Ltd. に帰属します。権利者様からの削除要請には速やかに対応いたします。',
+    disclaimerContact: 'お問い合わせ・削除要請',
 
     // Profile Picker
     profileModalTitle: '先生プロフィール設定',
@@ -349,8 +352,6 @@ export const TRANSLATIONS = {
     optNpcDesc: 'アロナ、プラナ、リン、ユメ、アキラ、スオウ、ベアトリーチェなど。',
     optJpTitle: '日本版限定キャラを含める',
     optJpDesc: '日本版で実装済み・グローバル版未実装の生徒を含めます。',
-    optCollabTitle: 'コラボキャラを含める',
-    optCollabDesc: '初音ミク・超電磁砲コラボキャラ（常盤台・柵川）を含めます。',
     optSecretTitle: '秘密カードの決め方',
     optSecretDesc: 'シャーレによるランダム配布、またはボードから自由に選択。',
     secretRandom: 'ランダム',
@@ -405,7 +406,6 @@ export const TRANSLATIONS = {
     // Cards & Badges
     tagNpc: 'NPC',
     tagJp: 'JP',
-    tagCollab: 'コラボ',
     tagGlobal: 'Global',
     tagJpOnly: 'JP限定',
     tagEliminated: '除外済み',

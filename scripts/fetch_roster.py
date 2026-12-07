@@ -64,9 +64,6 @@ SCHOOL_ORDER = [
     "WildHunt",
     "Odyssey",
     "Kronos",
-    "Tokiwadai",
-    "Sakugawa",
-    "ETC",
     "NPC",
 ]
 
@@ -85,9 +82,6 @@ SCHOOL_DISPLAY_NAMES = {
     "WildHunt": "Wildhunt",
     "Odyssey": "Odyssey",
     "Kronos": "Kronos",
-    "Tokiwadai": "Tokiwadai",
-    "Sakugawa": "Sakugawa",
-    "ETC": "Collaboration",
     "NPC": "NPC",
 }
 
@@ -106,9 +100,6 @@ SCHOOL_DISPLAY_NAMES_JP = {
     "WildHunt": "ワイルドハント",
     "Odyssey": "オデュッセイア",
     "Kronos": "クロノス",
-    "Tokiwadai": "常盤台中学",
-    "Sakugawa": "柵川中学",
-    "ETC": "コラボ",
     "NPC": "NPC",
 }
 
@@ -500,7 +491,10 @@ def fetch_playable_students(
         else:
             display_name_jp = jp_raw_name or display_name
 
-        is_collab = school in COLLAB_SCHOOLS or "hatsune miku" in display_name.lower()
+        # Permanently exclude third-party collaboration characters (Railgun, Hatsune Miku, etc.)
+        if school in COLLAB_SCHOOLS or "hatsune miku" in display_name.lower():
+            continue
+
         source = "global" if gl_released else "jp"
 
         raw_club = (s.get("Club") or "").strip()
@@ -539,7 +533,6 @@ def fetch_playable_students(
                 "release_date_global": rd_gl,
                 "source": source,
                 "is_npc": False,
-                "is_collab": is_collab,
                 "sprite_url": SCHALEDB_PORTRAIT_URL.format(id=sid),
                 "avatar_url": SCHALEDB_ICON_URL.format(id=sid),
                 "slug": f"s_{sid}_{slugify(display_name)}",
@@ -796,7 +789,6 @@ def fetch_wiki_npcs(
                 "release_date_global": None,
                 "source": "npc",
                 "is_npc": True,
-                "is_collab": False,
                 "sprite_url": chosen_ii["url"],
                 "avatar_url": avatar_url,
                 "slug": slug,
@@ -812,10 +804,21 @@ def prepare_all_assets(
     SPRITES_DIR.mkdir(parents=True, exist_ok=True)
     AVATARS_DIR.mkdir(parents=True, exist_ok=True)
 
-    # Remove excluded Saiba Ao assets if left on disk
+    # Remove excluded Saiba Ao and third-party collaboration assets if left on disk
     for obsolete in (
         SPRITES_DIR / "npc_ultimate_overgod.webp",
         AVATARS_DIR / "npc_ultimate_overgod.webp",
+        SPRITES_DIR / "s_10079_misaka_mikoto.webp",
+        AVATARS_DIR / "s_10079_misaka_mikoto.webp",
+        SPRITES_DIR / "s_10080_shokuhou_misaki.webp",
+        AVATARS_DIR / "s_10080_shokuhou_misaki.webp",
+        SPRITES_DIR / "s_20007_hatsune_miku.webp",
+        AVATARS_DIR / "s_20007_hatsune_miku.webp",
+        SPRITES_DIR / "s_26011_saten_ruiko.webp",
+        AVATARS_DIR / "s_26011_saten_ruiko.webp",
+        LOGOS_DIR / "Tokiwadai.png",
+        LOGOS_DIR / "Sakugawa.svg",
+        LOGOS_DIR / "ETC.png",
     ):
         if obsolete.is_file():
             obsolete.unlink()
@@ -899,7 +902,6 @@ def prepare_all_assets(
             "release_date_global": item.get("release_date_global"),
             "source": item["source"],
             "is_npc": item["is_npc"],
-            "is_collab": item["is_collab"],
             "enabled": True,
             "sprite": f"assets/sprites/{item['slug']}.webp",
             "avatar": f"assets/avatars/{item['slug']}.webp",
@@ -950,10 +952,6 @@ def create_white_svg_logos() -> dict[str, str]:
   <path d="M64 34V64L84 76" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
   <circle cx="64" cy="64" r="6" fill="#FFFFFF"/>
   <path d="M52 10H76M64 10V18" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round"/>
-</svg>""",
-        "Sakugawa": """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
-  <path d="M64 14L75 46L108 46L81 66L92 98L64 78L36 98L47 66L20 46L53 46Z" stroke="#FFFFFF" stroke-width="7" stroke-linejoin="round"/>
-  <circle cx="64" cy="62" r="12" fill="#FFFFFF"/>
 </svg>""",
         "NPC": """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
   <ellipse cx="64" cy="64" rx="46" ry="22" stroke="#FFFFFF" stroke-width="7"/>

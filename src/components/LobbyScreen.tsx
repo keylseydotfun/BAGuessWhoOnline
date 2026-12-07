@@ -64,6 +64,18 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const [dismissedAlertId, setDismissedAlertId] = useState<string | null>(null);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
 
+  const contactEmail = (import.meta.env.VITE_CONTACT_EMAIL || '').trim();
+  const legalFooter = (
+    <footer className="legal-disclaimer">
+      <p>{t('disclaimerText')}</p>
+      {contactEmail && (
+        <a className="legal-disclaimer-link" href={`mailto:${contactEmail}`}>
+          {t('disclaimerContact')}
+        </a>
+      )}
+    </footer>
+  );
+
   const rulesAlert = roomState?.rulesChangedAlert ?? null;
   useEffect(() => {
     if (!rulesAlert) return;
@@ -209,6 +221,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           <span>•</span>
           <span>{t('footerRightClick')}</span>
         </footer>
+
+        {legalFooter}
 
         <ProfilePickerModal
           open={profileModalOpen}
@@ -471,20 +485,6 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 />
               </label>
 
-              <label className={`option-row ${!isHost ? 'is-readonly' : ''}`}>
-                <div className="option-text">
-                  <strong>{t('optCollabTitle')}</strong>
-                  <span>{t('optCollabDesc')}</span>
-                </div>
-                <input
-                  type="checkbox"
-                  className="ba-switch"
-                  checked={options.includeCollab}
-                  disabled={!isHost}
-                  onChange={(e) => onUpdateOptions({ includeCollab: e.target.checked })}
-                />
-              </label>
-
               <div className="option-block">
                 <div className="option-text">
                   <strong>{t('optSecretTitle')}</strong>
@@ -546,6 +546,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           </div>
         </section>
       </main>
+
+      {legalFooter}
 
       <ProfilePickerModal
         open={profileModalOpen}

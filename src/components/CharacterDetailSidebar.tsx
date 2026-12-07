@@ -403,9 +403,6 @@ export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
                           >
                             {statusLabel}
                           </span>
-                          {character.is_collab && (
-                            <span className="status-badge badge-collab">{t('tagCollab')}</span>
-                          )}
                           {isPlaying && !isViewingOwnSecret && charEliminated && (
                             <span className="status-badge badge-eliminated">
                               {t('tagEliminated')}

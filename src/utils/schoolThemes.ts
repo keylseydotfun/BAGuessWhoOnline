@@ -105,27 +105,6 @@ export const SCHOOL_THEMES: Record<string, SchoolTheme> = {
     gradient: 'linear-gradient(155deg, #FB923C 0%, #EA580C 52%, #7C2D12 100%)',
     pattern: 'repeating-linear-gradient(45deg, rgba(255,255,255,0.1) 0 8px, transparent 8px 20px)',
   },
-  Tokiwadai: {
-    label: 'Tokiwadai',
-    accent: '#CA8A04',
-    badgeBg: '#A16207',
-    gradient: 'linear-gradient(155deg, #FDE047 0%, #CA8A04 52%, #713F12 100%)',
-    pattern: 'repeating-linear-gradient(135deg, rgba(255,255,255,0.12) 0 6px, transparent 6px 18px)',
-  },
-  Sakugawa: {
-    label: 'Sakugawa',
-    accent: '#16A34A',
-    badgeBg: '#15803D',
-    gradient: 'linear-gradient(155deg, #4ADE80 0%, #16A34A 52%, #14532D 100%)',
-    pattern: 'repeating-linear-gradient(135deg, rgba(255,255,255,0.12) 0 6px, transparent 6px 18px)',
-  },
-  ETC: {
-    label: 'Collaboration',
-    accent: '#06B6D4',
-    badgeBg: '#0891B2',
-    gradient: 'linear-gradient(155deg, #67E8F9 0%, #06B6D4 50%, #0E7490 100%)',
-    pattern: 'repeating-linear-gradient(45deg, rgba(255,255,255,0.12) 0 8px, transparent 8px 20px)',
-  },
   NPC: {
     label: 'NPC',
     accent: '#0EA5E9',

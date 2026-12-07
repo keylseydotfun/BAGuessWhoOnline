@@ -3,3 +3,7 @@ dist/
 .DS_Store
 *.log
 .env
+public/assets/sprites/
+public/assets/avatars/
+public/assets/logos/
+data/roster.json

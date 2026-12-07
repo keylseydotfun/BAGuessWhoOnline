@@ -18,7 +18,6 @@ export interface Character {
   release_date_global: string | null;
   source: 'global' | 'jp' | 'npc';
   is_npc: boolean;
-  is_collab: boolean;
   enabled: boolean;
   sprite: string;
   avatar: string;
@@ -51,7 +50,6 @@ export type GuessMode = 'sudden_death' | 'until_found';
 export interface RoomOptions {
   includeNpc: boolean;
   includeJp: boolean;
-  includeCollab: boolean;
   secretMode: 'random' | 'manual';
   guessMode: GuessMode;
 }

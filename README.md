@@ -8,34 +8,44 @@ Application web multijoueur **1v1** (*Guess Who?*) dédiée à **Blue Archive**,
 - `server/` : serveur Node.js (`Express` + `ws` + `helmet` + `express-rate-limit` + `server/security.js`) gérant les salons 1v1 en mémoire, la confidentialité stricte des cartes secrètes, le nettoyage automatique des salons (5 min vides / 2 h inactifs), les protections anti-flood / CSWSH / prototype pollution, et le service exclusif du build `dist/` en production.
 - `src/` : interface React + Vite + TypeScript (`base: './'`) compatible racine ou sous-chemin derrière reverse proxy.
 
-## Démarrage en local
+## Démarrage après `git clone` (local ou serveur)
+
+> **Important :** Le dépôt Git contient uniquement le code source. Aucune illustration, aucun avatar, aucun logo d'académie et aucun fichier `data/roster.json` ne sont hébergés sur GitHub. L'étape de génération locale du roster est **obligatoire** avant tout build ou démarrage du serveur.
 
 ### Prérequis
 - **Node.js** 20+ et **npm**
-- **Python 3** avec `Pillow` et `requests` (uniquement pour régénérer le roster)
+- **Python 3** avec `Pillow` et `requests` (`pip install pillow requests`)
 
 ```bash
-# 1. Installer les dépendances Node
+# 1. Cloner le dépôt et installer les dépendances Node
 npm install
 
-# 2. (Optionnel) Régénérer le roster et les assets locaux
-npm run fetch-roster
+# 2. (OBLIGATOIRE) Collecter le roster et optimiser les assets en local
+# Génère data/roster.json, public/assets/sprites/, public/assets/avatars/ et public/assets/logos/
+python3 scripts/fetch_roster.py
+# (équivalent : npm run fetch-roster)
 
-# 3. Mode développement (backend :3005 + Vite HMR :5173)
+# 3. (Optionnel) Configurer l'e-mail de contact/retrait et les variables serveur
+cp .env.example .env
+
+# 4. Mode développement (backend :3005 + Vite HMR :5173)
 npm run dev
 
-# 4. Build & exécution production (sert dist/ + API + WebSocket sur :3005)
+# 5. Build & exécution production (sert dist/ + API + WebSocket sur :3005)
 npm run build
 NODE_ENV=production PORT=3005 npm start
 
-# 5. Lancer la suite de tests automatisés de sécurité
+# 6. Lancer la suite de tests automatisés de sécurité
 npm run test:security
 ```
 
 ## Variables d'environnement de production
 
+Copiez `.env.example` vers `.env` selon vos besoins.
+
 | Variable | Défaut | Description |
 | --- | --- | --- |
+| `VITE_CONTACT_EMAIL` | *(vide)* | *(Build Vite)* Adresse e-mail affichée discrètement dans le pied de page légal (`Contact / Takedown request`). Lue au moment de `npm run build`. |
 | `PORT` | `3005` | Port HTTP / WebSocket d'écoute du serveur Node. |
 | `NODE_ENV` | `development` | Mettre `production` sur Internet (désactive l'exception `localhost:5173` pour `Origin`). |
 | `TRUST_PROXY` | `false` | Mettre `1` (ou `true`) derrière Nginx/Cloudflare pour lire l'IP client réelle (`CF-Connecting-IP` / `X-Forwarded-For`). |
@@ -98,3 +108,10 @@ NODE_ENV=production PORT=3005 TRUST_PROXY=1 ALLOWED_ORIGINS=https://monsite.com 
 python3 scripts/fetch_roster.py
 npm run build
 ```
+
+## Disclaimer & Copyright
+
+- **Projet fan non officiel et non commercial** : cette application est un jeu de fans gratuit sans but lucratif ni publicité.
+- **Aucun asset protégé dans le dépôt Git** : les dossiers `public/assets/sprites/`, `public/assets/avatars/`, `public/assets/logos/` et `data/roster.json` sont exclus de Git (`.gitignore`) et doivent être générés localement par l'utilisateur via `scripts/fetch_roster.py`. Les personnages issus de collaborations tierces sont définitivement exclus.
+- **Droits d'auteur** : *Blue Archive* ainsi que toutes les illustrations de personnages, noms et logos d'académies appartiennent à **NEXON Games Co., Ltd.**
+- **Demande de retrait (*Takedown*)** : aucune atteinte au droit d'auteur n'est souhaitée. Tout ayant droit peut demander le retrait immédiat via l'adresse configurée dans `VITE_CONTACT_EMAIL` sur l'instance déployée ou via les *Issues* du dépôt.

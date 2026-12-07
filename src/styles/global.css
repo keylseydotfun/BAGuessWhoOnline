@@ -1828,11 +1828,6 @@ select {
   color: #ffffff;
 }
 
-.badge-collab {
-  background: #fef3c7;
-  color: #b45309;
-}
-
 .badge-eliminated {
   background: #fee2e2;
   color: #b91c1c;
@@ -2362,10 +2357,6 @@ select {
 
 .ba-card-tag.tag-npc {
   background: #1d2b44;
-}
-
-.ba-card-tag.tag-collab {
-  background: #d97706;
 }
 
 .ba-card-sprite-wrap {
@@ -3273,4 +3264,34 @@ select {
   font-size: 0.78rem;
   color: #cbd5e1;
   line-height: 1.4;
+}
+
+/* ==================== LEGAL DISCLAIMER FOOTER ==================== */
+
+.legal-disclaimer {
+  max-width: 760px;
+  margin: 4px auto 0;
+  padding: 6px 14px;
+  text-align: center;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  color: var(--ba-ink-soft);
+  opacity: 0.85;
+}
+
+.legal-disclaimer p {
+  margin: 0;
+}
+
+.legal-disclaimer-link {
+  display: inline-block;
+  margin-top: 4px;
+  color: var(--ba-navy);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.legal-disclaimer-link:hover {
+  color: var(--ba-blue-deep);
 }

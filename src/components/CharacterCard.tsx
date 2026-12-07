@@ -54,19 +54,13 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(
       }
     };
 
-    const showTag = character.is_npc || character.source === 'jp' || character.is_collab;
-    const tagText = character.is_collab
-      ? t('tagCollab')
-      : character.is_npc
-        ? t('tagNpc')
-        : character.source === 'jp'
-          ? t('tagJp')
-          : '';
-    const tagClass = character.is_collab
-      ? 'tag-collab'
-      : character.is_npc
-        ? 'tag-npc'
-        : 'tag-jp';
+    const showTag = character.is_npc || character.source === 'jp';
+    const tagText = character.is_npc
+      ? t('tagNpc')
+      : character.source === 'jp'
+        ? t('tagJp')
+        : '';
+    const tagClass = character.is_npc ? 'tag-npc' : 'tag-jp';
 
     return (
       <div

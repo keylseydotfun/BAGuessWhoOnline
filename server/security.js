@@ -150,14 +150,6 @@ export function validateOptions(raw) {
         : undefined;
   if (includeJp !== undefined) out.includeJp = includeJp;
 
-  const includeCollab =
-    typeof raw.includeCollab === 'boolean'
-      ? raw.includeCollab
-      : typeof raw.includeCollabs === 'boolean'
-        ? raw.includeCollabs
-        : undefined;
-  if (includeCollab !== undefined) out.includeCollab = includeCollab;
-
   if (raw.secretMode === 'random' || raw.secretMode === 'manual') {
     out.secretMode = raw.secretMode;
   }
