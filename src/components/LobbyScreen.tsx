@@ -182,7 +182,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   <input
                     type="text"
                     className="code-input tabular"
-                    maxLength={8}
+                    maxLength={6}
                     placeholder={t('codePlaceholder')}
                     value={joinCode}
                     onChange={(e) =>

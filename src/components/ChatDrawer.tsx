@@ -101,7 +101,7 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
         <input
           type="text"
           placeholder={t('chatPlaceholder')}
-          maxLength={400}
+          maxLength={250}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
         />

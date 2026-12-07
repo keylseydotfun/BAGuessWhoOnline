@@ -9,10 +9,13 @@
     "dev": "concurrently \"npm run dev:server\" \"npm run dev:client\"",
     "build": "tsc --noEmit && vite build",
     "start": "NODE_ENV=production node server/index.js",
-    "fetch-roster": "python3 scripts/fetch_roster.py"
+    "fetch-roster": "python3 scripts/fetch_roster.py",
+    "test:security": "node scripts/test_security.mjs"
   },
   "dependencies": {
     "express": "^5.1.0",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^8.3.0",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",

@@ -245,6 +245,12 @@ export const TRANSLATIONS = {
     err_GUESS_TURN_1: 'You cannot guess during Turn 1. Wait until Turn 2!',
     err_NOT_YOUR_TURN: 'You can only guess during your own turn.',
     err_INVALID_JSON: 'Invalid message format.',
+    err_RATE_LIMITED: 'Too many requests. Please slow down.',
+    err_CHAT_RATE_LIMITED: 'Sending chat messages too fast. Please wait a few seconds.',
+    err_JOIN_RATE_LIMITED: 'Too many failed join attempts. Please wait 5 minutes.',
+    err_CREATE_RATE_LIMITED: 'Too many rooms created recently. Please wait a few minutes.',
+    err_MAX_ROOMS_REACHED: 'Server room capacity reached. Try again later.',
+    err_INVALID_ROOM_CODE: 'Room code must be 6 letters/digits.',
 
     // Server System Messages
     sys_room_created: '{name} created room {code}.',
@@ -505,6 +511,12 @@ export const TRANSLATIONS = {
     err_GUESS_TURN_1: '1ターン目は解答できません。2ターン目までお待ちください！',
     err_NOT_YOUR_TURN: '自分のターンのみ解答できます。',
     err_INVALID_JSON: '無効なメッセージ形式です。',
+    err_RATE_LIMITED: '操作が速すぎます。少し待ってから再度お試しください。',
+    err_CHAT_RATE_LIMITED: 'チャットの送信が速すぎます。少し待ってください。',
+    err_JOIN_RATE_LIMITED: '参加失敗が多すぎます。5分ほど待ってから再度お試しください。',
+    err_CREATE_RATE_LIMITED: 'ルーム作成の上限に達しました。しばらくお待ちください。',
+    err_MAX_ROOMS_REACHED: 'サーバーのルーム数が上限に達しました。しばらくお待ちください。',
+    err_INVALID_ROOM_CODE: 'ルームコードは6文字の英数字で入力してください。',
 
     // Server System Messages
     sys_room_created: '{name} がルーム {code} を作成しました。',

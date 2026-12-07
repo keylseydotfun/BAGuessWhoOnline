@@ -1,12 +1,12 @@
 # Blue Archive Guess Who (1v1 Online)
 
-Application web multijoueur **1v1** (*Qui est-ce ?*) dédiée à **Blue Archive**, conçue pour deux joueurs humains sans bot ni IA, avec assets hébergés localement (aucun hotlink externe en production) et compatibilité complète sur sous-chemin derrière reverse proxy.
+Application web multijoueur **1v1** (*Guess Who?*) dédiée à **Blue Archive**, conçue pour deux joueurs humains sans bot ni IA, avec assets optimisés localement (aucun hotlink image en production), interface **EN / JP**, et durcissement complet pour déploiement public sur Internet.
 
 ## Architecture
 
-- `scripts/fetch_roster.py` : collecte les élèves jouables (SchaleDB EN + JP) et les PNJ féminins (Blue Archive Wiki `Category:NPC`), détoure/redimensionne les sprites en WebP dans `public/assets/sprites/`, prépare les logos blancs d'académies dans `public/assets/logos/` et génère `data/roster.json`.
-- `server/` : serveur Node.js léger (`Express` + `ws`) gérant les salons 1v1 en mémoire, la confidentialité des cartes secrètes, la reconnexion automatique, le nettoyage des salons inactifs (2 h) et le service du build statique en production (`PORT`, défaut `3005`).
-- `src/` : interface React + Vite + TypeScript (`base: './'`) avec cartes au ratio `7:10`, cadrage automatique via `focal_x`, aperçu HD au clic droit / loupe, HUD complet et chat repliable.
+- `scripts/fetch_roster.py` : collecte les élèves jouables (SchaleDB EN + JP) et les PNJ féminins (Blue Archive Wiki `Category:NPC`), génère les sprites WebP dans `public/assets/sprites/`, les avatars carrés `160×160` dans `public/assets/avatars/`, les logos blancs dans `public/assets/logos/` et `data/roster.json`.
+- `server/` : serveur Node.js (`Express` + `ws` + `helmet` + `express-rate-limit` + `server/security.js`) gérant les salons 1v1 en mémoire, la confidentialité stricte des cartes secrètes, le nettoyage automatique des salons (5 min vides / 2 h inactifs), les protections anti-flood / CSWSH / prototype pollution, et le service exclusif du build `dist/` en production.
+- `src/` : interface React + Vite + TypeScript (`base: './'`) compatible racine ou sous-chemin derrière reverse proxy.
 
 ## Démarrage en local
 
@@ -14,42 +14,49 @@ Application web multijoueur **1v1** (*Qui est-ce ?*) dédiée à **Blue Archive*
 - **Node.js** 20+ et **npm**
 - **Python 3** avec `Pillow` et `requests` (uniquement pour régénérer le roster)
 
-### Installation & lancement
-
 ```bash
 # 1. Installer les dépendances Node
 npm install
 
-# 2. (Déjà fait) Collecter / régénérer le roster et les sprites locaux
+# 2. (Optionnel) Régénérer le roster et les assets locaux
 npm run fetch-roster
 
-# 3. Mode développement (backend sur :3005 + Vite HMR sur :5173)
+# 3. Mode développement (backend :3005 + Vite HMR :5173)
 npm run dev
 
-# 4. Build & exécution production (sert le frontend + API + WebSocket sur :3005)
+# 4. Build & exécution production (sert dist/ + API + WebSocket sur :3005)
 npm run build
-PORT=3005 npm start
+NODE_ENV=production PORT=3005 npm start
+
+# 5. Lancer la suite de tests automatisés de sécurité
+npm run test:security
 ```
 
-## Mettre à jour le roster plus tard
+## Variables d'environnement de production
 
-Lorsque de nouvelles élèves sortent sur JP/Global ou que de nouveaux PNJ apparaissent sur le wiki :
+| Variable | Défaut | Description |
+| --- | --- | --- |
+| `PORT` | `3005` | Port HTTP / WebSocket d'écoute du serveur Node. |
+| `NODE_ENV` | `development` | Mettre `production` sur Internet (désactive l'exception `localhost:5173` pour `Origin`). |
+| `TRUST_PROXY` | `false` | Mettre `1` (ou `true`) derrière Nginx/Cloudflare pour lire l'IP client réelle (`CF-Connecting-IP` / `X-Forwarded-For`). |
+| `ALLOWED_ORIGINS` | *(vide)* | Liste d'origines autorisées pour les upgrades WebSocket, séparées par des virgules (ex. `https://monsite.com`). En plus du même `Host`, seules ces origines sont acceptées. |
+| `REQUIRE_WS_ORIGIN` | `false` | Mettre `true` en production stricte pour refuser tout client WebSocket sans en-tête `Origin`. |
+| `MAX_WS_PER_IP` | `10` | Nombre max de connexions WebSocket simultanées par adresse IP. |
+| `MAX_WS_GLOBAL` | `200` | Plafond global de connexions WebSocket simultanées. |
+| `MAX_ROOMS` | `100` | Nombre maximal de salons actifs en mémoire simultanément. |
 
-```bash
-python3 scripts/fetch_roster.py
-npm run build
-```
-
-Vous pouvez aussi désactiver manuellement un personnage précis dans `data/roster.json` en passant son champ `"enabled": false` puis en redémarrant le serveur Node.
-
-## Déploiement sur sous-chemin (exemple Nginx)
+## Déploiement sur sous-chemin — Configuration Nginx durcie
 
 L'application utilise des chemins relatifs (`base: './'`, `./api/...`, `./assets/...`, WebSocket `./ws`), ce qui permet de l'héberger aussi bien à la racine (`https://monsite.com/`) que dans un sous-dossier (`https://monsite.com/ba-guess-who/`).
 
-Exemple de bloc Nginx :
+Exemple complet pour Nginx (dans le bloc `http {}` puis dans `server {}`) :
 
 ```nginx
-# Redirection propre sans slash final -> avec slash final
+# Dans http { ... } : zones de rate limiting & connexion par IP
+limit_req_zone  $binary_remote_addr zone=ba_gw_api:10m rate=20r/s;
+limit_conn_zone $binary_remote_addr zone=ba_gw_conn:10m;
+
+# Dans server { ... } :
 location = /ba-guess-who {
     return 301 /ba-guess-who/;
 }
@@ -58,17 +65,36 @@ location /ba-guess-who/ {
     proxy_pass http://127.0.0.1:3005/;
     proxy_http_version 1.1;
 
-    # Indispensable pour le WebSocket temps réel (/ws)
+    # Protection anti-flood & limites de taille
+    limit_req zone=ba_gw_api burst=40 nodelay;
+    limit_conn ba_gw_conn 20;
+    client_max_body_size 32k;
+
+    # Indispensable pour le WebSocket temps réel (/ws) et la vérification CSWSH (Origin / Host)
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection "upgrade";
-
     proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Host $host;
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
 
-    # Évite la coupure des connexions WebSocket pendant une partie calme
+    # Timeouts adaptés aux parties calmes sans blocage Slowloris
+    proxy_connect_timeout 10s;
     proxy_read_timeout 3600s;
     proxy_send_timeout 3600s;
 }
+```
+
+Côté Node.js en production derrière ce bloc Nginx :
+
+```bash
+NODE_ENV=production PORT=3005 TRUST_PROXY=1 ALLOWED_ORIGINS=https://monsite.com REQUIRE_WS_ORIGIN=true npm start
+```
+
+## Mettre à jour le roster plus tard
+
+```bash
+python3 scripts/fetch_roster.py
+npm run build
 ```

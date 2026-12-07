@@ -93,7 +93,7 @@ export const ProfilePickerModal: React.FC<ProfilePickerModalProps> = ({
             <input
               id="profile-nick-input"
               type="text"
-              maxLength={24}
+              maxLength={20}
               placeholder={t('nicknamePlaceholder')}
               value={nickname}
               onChange={(e) => setNickname(e.target.value)}

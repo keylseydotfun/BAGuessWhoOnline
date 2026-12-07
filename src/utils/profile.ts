@@ -27,7 +27,7 @@ export function saveLocalProfile(profile: LocalProfile): void {
     localStorage.setItem(
       PROFILE_STORAGE_KEY,
       JSON.stringify({
-        nickname: profile.nickname.trim().slice(0, 24),
+        nickname: profile.nickname.trim().slice(0, 20),
         avatarId: profile.avatarId || 'schale',
       })
     );

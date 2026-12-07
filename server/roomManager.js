@@ -1,8 +1,22 @@
 import crypto from 'node:crypto';
 import { getActiveCharacters, getRoster } from './roster.js';
+import {
+  MAX_ROOMS,
+  SlidingWindowLimiter,
+  safeJsonParse,
+  sanitizeChatMessage,
+  sanitizeNickname,
+  validateAvatarId,
+  validateCharacterId,
+  validateEliminatedIds,
+  validateOptions,
+  validateRoomCode,
+  validateToken,
+} from './security.js';
 
 const ROOM_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours inactivity cleanup
-const CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
+const EMPTY_ROOM_TTL_MS = 5 * 60 * 1000; // 5 minutes empty-room cleanup
+const CLEANUP_INTERVAL_MS = 60 * 1000; // Check every 60s
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const MAX_CHAT_HISTORY = 120;
 
@@ -10,6 +24,10 @@ export class RoomManager {
   constructor() {
     /** @type {Map<string, any>} */
     this.rooms = new Map();
+    this.socketLimiter = new SlidingWindowLimiter();
+    this.ipLimiter = new SlidingWindowLimiter();
+    this.socketCounter = 0;
+
     this.cleanupTimer = setInterval(() => this.cleanupInactiveRooms(), CLEANUP_INTERVAL_MS);
     if (this.cleanupTimer.unref) {
       this.cleanupTimer.unref();
@@ -18,6 +36,19 @@ export class RoomManager {
 
   destroy() {
     clearInterval(this.cleanupTimer);
+  }
+
+  getSocketKey(ws) {
+    if (!ws._limiterKey) {
+      this.socketCounter += 1;
+      ws._limiterKey = `s_${this.socketCounter}`;
+    }
+    return ws._limiterKey;
+  }
+
+  getValidCharacterIdSet() {
+    const roster = getRoster();
+    return new Set(roster.characters.map((c) => c.id));
   }
 
   generateRoomCode() {
@@ -32,24 +63,17 @@ export class RoomManager {
     throw new Error('Failed to generate a unique room code.');
   }
 
-  sanitizeName(name, fallback = 'Sensei') {
-    const clean = String(name ?? '')
-      .replace(/[\r\n\t]+/g, ' ')
-      .trim()
-      .slice(0, 24);
-    return clean || fallback;
-  }
-
-  sanitizeAvatarId(avatarId) {
-    const clean = String(avatarId ?? '').trim().slice(0, 64);
-    if (!clean || clean === 'schale') return 'schale';
-    const roster = getRoster();
-    const exists = roster.characters.some((c) => c.id === clean);
-    return exists ? clean : 'schale';
-  }
-
   touch(room) {
     room.lastActivity = Date.now();
+  }
+
+  updateEmptyMarker(room) {
+    const anyConnected = room.players.some((p) => p.connected);
+    if (anyConnected) {
+      room.emptySince = null;
+    } else if (room.emptySince === null) {
+      room.emptySince = Date.now();
+    }
   }
 
   computeTurnNumber(room) {
@@ -60,16 +84,20 @@ export class RoomManager {
   cleanupInactiveRooms() {
     const now = Date.now();
     for (const [code, room] of this.rooms.entries()) {
-      if (now - room.lastActivity > ROOM_TTL_MS) {
+      const isInactive = now - room.lastActivity > ROOM_TTL_MS;
+      const isEmptyTooLong = room.emptySince !== null && now - room.emptySince > EMPTY_ROOM_TTL_MS;
+      if (isInactive || isEmptyTooLong) {
         for (const p of room.players) {
           if (p.ws && p.ws.readyState === 1) {
-            this.sendError(p.ws, 'ROOM_EXPIRED', {}, 'Room expired after 2 hours of inactivity.');
+            this.sendError(p.ws, 'ROOM_EXPIRED', {}, 'Room expired due to inactivity.');
             p.ws.close(1000, 'Room expired');
           }
         }
         this.rooms.delete(code);
       }
     }
+    this.socketLimiter.prune(60 * 1000);
+    this.ipLimiter.prune(15 * 60 * 1000);
   }
 
   send(ws, payload) {
@@ -140,6 +168,7 @@ export class RoomManager {
           failedGuesses: player.failedGuesses,
           rematchRequested: player.rematchRequested,
         },
+        // Never leak opponent.secretCharacterId, opponent.eliminatedIds, or opponent.token
         opponent: opponent
           ? {
               id: opponent.id,
@@ -167,12 +196,29 @@ export class RoomManager {
   }
 
   createRoom(ws, rawName, rawAvatarId) {
+    if (this.rooms.size >= MAX_ROOMS) {
+      this.sendError(ws, 'MAX_ROOMS_REACHED', {}, 'Server room capacity reached. Try again later.');
+      return;
+    }
+
+    const ip = ws._clientIp || 'unknown';
+    if (!this.ipLimiter.consume(`create:${ip}`, 5, 10 * 60 * 1000)) {
+      this.sendError(
+        ws,
+        'CREATE_RATE_LIMITED',
+        {},
+        'Too many rooms created recently. Please wait a few minutes.'
+      );
+      return;
+    }
+
     const code = this.generateRoomCode();
+    const validIds = this.getValidCharacterIdSet();
     const player = {
       id: 'p1',
       token: crypto.randomBytes(16).toString('hex'),
-      name: this.sanitizeName(rawName, 'Sensei 1'),
-      avatarId: this.sanitizeAvatarId(rawAvatarId),
+      name: sanitizeNickname(rawName, 'Sensei 1'),
+      avatarId: validateAvatarId(rawAvatarId, validIds),
       isHost: true,
       ready: false,
       connected: true,
@@ -188,6 +234,7 @@ export class RoomManager {
       code,
       createdAt: Date.now(),
       lastActivity: Date.now(),
+      emptySince: null,
       phase: 'lobby',
       options: {
         includeNpc: true,
@@ -226,31 +273,56 @@ export class RoomManager {
     this.broadcastState(room);
   }
 
+  recordFailedJoin(ip) {
+    this.ipLimiter.consume(`join_fail:${ip}`, 10, 5 * 60 * 1000);
+  }
+
   joinRoom(ws, rawCode, rawName, rawAvatarId) {
-    const code = String(rawCode ?? '').trim().toUpperCase();
+    const ip = ws._clientIp || 'unknown';
+    if (this.ipLimiter.count(`join_fail:${ip}`, 5 * 60 * 1000) >= 10) {
+      this.sendError(
+        ws,
+        'JOIN_RATE_LIMITED',
+        {},
+        'Too many failed room join attempts. Please wait 5 minutes.'
+      );
+      return;
+    }
+
+    const code = validateRoomCode(rawCode);
+    if (!code) {
+      this.recordFailedJoin(ip);
+      this.sendError(ws, 'INVALID_ROOM_CODE', {}, 'Invalid room code format.');
+      return;
+    }
+
     const room = this.rooms.get(code);
     if (!room) {
+      this.recordFailedJoin(ip);
       this.sendError(ws, 'ROOM_NOT_FOUND', { code }, `Room "${code}" not found.`);
       return;
     }
 
     if (room.players.length >= 2) {
+      this.recordFailedJoin(ip);
       this.sendError(ws, 'ROOM_FULL', {}, 'This room is already full (2/2 players).');
       return;
     }
 
     if (room.phase !== 'lobby') {
+      this.recordFailedJoin(ip);
       this.sendError(ws, 'GAME_IN_PROGRESS', {}, 'A match is already in progress in this room.');
       return;
     }
 
+    const validIds = this.getValidCharacterIdSet();
     const existingIds = new Set(room.players.map((p) => p.id));
     const playerId = existingIds.has('p1') ? 'p2' : 'p1';
     const player = {
       id: playerId,
       token: crypto.randomBytes(16).toString('hex'),
-      name: this.sanitizeName(rawName, 'Sensei 2'),
-      avatarId: this.sanitizeAvatarId(rawAvatarId),
+      name: sanitizeNickname(rawName, 'Sensei 2'),
+      avatarId: validateAvatarId(rawAvatarId, validIds),
       isHost: room.players.length === 0,
       ready: false,
       connected: true,
@@ -263,6 +335,7 @@ export class RoomManager {
     };
 
     room.players.push(player);
+    room.emptySince = null;
     this.touch(room);
     this.addSystemMessage(
       room,
@@ -283,8 +356,29 @@ export class RoomManager {
     this.broadcastState(room);
   }
 
-  reconnect(ws, rawCode, token) {
-    const code = String(rawCode ?? '').trim().toUpperCase();
+  reconnect(ws, rawCode, rawToken) {
+    const ip = ws._clientIp || 'unknown';
+    if (this.ipLimiter.count(`join_fail:${ip}`, 5 * 60 * 1000) >= 10) {
+      this.send(ws, {
+        type: 'reconnect_failed',
+        code: 'JOIN_RATE_LIMITED',
+        message: 'Too many failed attempts. Please wait 5 minutes.',
+      });
+      return;
+    }
+
+    const code = validateRoomCode(rawCode);
+    const token = validateToken(rawToken);
+    if (!code || !token) {
+      this.recordFailedJoin(ip);
+      this.send(ws, {
+        type: 'reconnect_failed',
+        code: 'INVALID_SESSION',
+        message: 'Invalid session credentials.',
+      });
+      return;
+    }
+
     const room = this.rooms.get(code);
     if (!room) {
       this.send(ws, {
@@ -297,6 +391,7 @@ export class RoomManager {
 
     const player = room.players.find((p) => p.token === token);
     if (!player) {
+      this.recordFailedJoin(ip);
       this.send(ws, {
         type: 'reconnect_failed',
         code: 'INVALID_SESSION',
@@ -311,6 +406,7 @@ export class RoomManager {
 
     player.ws = ws;
     player.connected = true;
+    room.emptySince = null;
     ws._roomCode = code;
     ws._playerId = player.id;
     this.touch(room);
@@ -344,6 +440,7 @@ export class RoomManager {
     if (room.phase === 'lobby') {
       player.ready = false;
     }
+    this.updateEmptyMarker(room);
     this.touch(room);
     this.broadcastState(room);
   }
@@ -362,7 +459,7 @@ export class RoomManager {
       return;
     }
 
-    // Preserve remaining player's name, avatarId and token completely untouched
+    // Preserve remaining player's name, avatarId, and token completely untouched
     const remaining = room.players[0];
     remaining.isHost = true;
     remaining.ready = false;
@@ -379,6 +476,7 @@ export class RoomManager {
     room.lastWrongGuess = null;
     room.rulesChangedAlert = null;
     room.result = null;
+    this.updateEmptyMarker(room);
     this.addSystemMessage(
       room,
       'player_left',
@@ -392,71 +490,54 @@ export class RoomManager {
   updateProfile(ws, rawName, rawAvatarId) {
     const ctx = this.getContext(ws);
     if (!ctx) return;
+    if (!this.socketLimiter.consume(`profile:${this.getSocketKey(ws)}`, 10, 10_000)) {
+      this.sendError(ws, 'RATE_LIMITED', {}, 'Too many profile updates. Slow down.');
+      return;
+    }
+
     const { room, player } = ctx;
     if (rawName !== undefined) {
-      player.name = this.sanitizeName(rawName, player.name);
+      player.name = sanitizeNickname(rawName, player.name);
     }
     if (rawAvatarId !== undefined) {
-      player.avatarId = this.sanitizeAvatarId(rawAvatarId);
+      player.avatarId = validateAvatarId(rawAvatarId, this.getValidCharacterIdSet());
     }
     this.touch(room);
     this.broadcastState(room);
   }
 
-  updateOptions(ws, nextOptions) {
+  updateOptions(ws, rawOptions) {
     const ctx = this.getContext(ws);
     if (!ctx) return;
+    if (!this.socketLimiter.consume(`opts:${this.getSocketKey(ws)}`, 15, 10_000)) {
+      this.sendError(ws, 'RATE_LIMITED', {}, 'Too many settings changes. Slow down.');
+      return;
+    }
+
     const { room, player } = ctx;
     if (!player.isHost || room.phase !== 'lobby') return;
 
+    const nextOptions = validateOptions(rawOptions);
     const opts = room.options;
     let changed = false;
 
-    const nextIncludeNpc =
-      typeof nextOptions?.includeNpc === 'boolean'
-        ? nextOptions.includeNpc
-        : typeof nextOptions?.includeNpcs === 'boolean'
-          ? nextOptions.includeNpcs
-          : undefined;
-    if (nextIncludeNpc !== undefined && nextIncludeNpc !== opts.includeNpc) {
-      opts.includeNpc = nextIncludeNpc;
+    if (nextOptions.includeNpc !== undefined && nextOptions.includeNpc !== opts.includeNpc) {
+      opts.includeNpc = nextOptions.includeNpc;
       changed = true;
     }
-
-    const nextIncludeJp =
-      typeof nextOptions?.includeJp === 'boolean'
-        ? nextOptions.includeJp
-        : typeof nextOptions?.includeJpOnly === 'boolean'
-          ? nextOptions.includeJpOnly
-          : undefined;
-    if (nextIncludeJp !== undefined && nextIncludeJp !== opts.includeJp) {
-      opts.includeJp = nextIncludeJp;
+    if (nextOptions.includeJp !== undefined && nextOptions.includeJp !== opts.includeJp) {
+      opts.includeJp = nextOptions.includeJp;
       changed = true;
     }
-
-    const nextIncludeCollab =
-      typeof nextOptions?.includeCollab === 'boolean'
-        ? nextOptions.includeCollab
-        : typeof nextOptions?.includeCollabs === 'boolean'
-          ? nextOptions.includeCollabs
-          : undefined;
-    if (nextIncludeCollab !== undefined && nextIncludeCollab !== opts.includeCollab) {
-      opts.includeCollab = nextIncludeCollab;
+    if (nextOptions.includeCollab !== undefined && nextOptions.includeCollab !== opts.includeCollab) {
+      opts.includeCollab = nextOptions.includeCollab;
       changed = true;
     }
-
-    if (
-      (nextOptions?.secretMode === 'random' || nextOptions?.secretMode === 'manual') &&
-      nextOptions.secretMode !== opts.secretMode
-    ) {
+    if (nextOptions.secretMode !== undefined && nextOptions.secretMode !== opts.secretMode) {
       opts.secretMode = nextOptions.secretMode;
       changed = true;
     }
-
-    if (
-      (nextOptions?.guessMode === 'sudden_death' || nextOptions?.guessMode === 'until_found') &&
-      nextOptions.guessMode !== opts.guessMode
-    ) {
+    if (nextOptions.guessMode !== undefined && nextOptions.guessMode !== opts.guessMode) {
       opts.guessMode = nextOptions.guessMode;
       changed = true;
     }
@@ -585,13 +666,14 @@ export class RoomManager {
     this.beginRound(room);
   }
 
-  pickSecret(ws, characterId) {
+  pickSecret(ws, rawCharacterId) {
     const ctx = this.getContext(ws);
     if (!ctx) return;
     const { room, player } = ctx;
     if (room.phase !== 'choosing') return;
 
-    if (!room.activeCharacterIds.includes(characterId)) {
+    const characterId = validateCharacterId(rawCharacterId, new Set(room.activeCharacterIds));
+    if (!characterId) {
       this.sendError(ws, 'INVALID_CHARACTER', {}, 'Invalid character for this match.');
       return;
     }
@@ -616,12 +698,14 @@ export class RoomManager {
     this.broadcastState(room);
   }
 
-  toggleCard(ws, characterId) {
+  toggleCard(ws, rawCharacterId) {
     const ctx = this.getContext(ws);
     if (!ctx) return;
     const { room, player } = ctx;
     if (room.phase !== 'playing') return;
-    if (!room.activeCharacterIds.includes(characterId)) return;
+
+    const characterId = validateCharacterId(rawCharacterId, new Set(room.activeCharacterIds));
+    if (!characterId) return;
 
     if (player.eliminatedIds.has(characterId)) {
       player.eliminatedIds.delete(characterId);
@@ -633,20 +717,19 @@ export class RoomManager {
     this.broadcastState(room);
   }
 
-  setEliminatedIds(ws, characterIds) {
+  setEliminatedIds(ws, rawCharacterIds) {
     const ctx = this.getContext(ws);
     if (!ctx) return;
     const { room, player } = ctx;
     if (room.phase !== 'playing') return;
-    if (!Array.isArray(characterIds)) return;
 
-    const activeSet = new Set(room.activeCharacterIds);
-    const nextSet = new Set();
-    for (const id of characterIds) {
-      if (typeof id === 'string' && activeSet.has(id)) {
-        nextSet.add(id);
-      }
-    }
+    const maxRosterSize = getRoster().characters.length;
+    const nextSet = validateEliminatedIds(
+      rawCharacterIds,
+      new Set(room.activeCharacterIds),
+      maxRosterSize
+    );
+    if (!nextSet) return;
 
     player.eliminatedIds = nextSet;
     this.touch(room);
@@ -678,9 +761,14 @@ export class RoomManager {
     this.broadcastState(room);
   }
 
-  makeGuess(ws, characterId) {
+  makeGuess(ws, rawCharacterId) {
     const ctx = this.getContext(ws);
     if (!ctx) return;
+    if (!this.socketLimiter.consume(`guess:${this.getSocketKey(ws)}`, 10, 10_000)) {
+      this.sendError(ws, 'RATE_LIMITED', {}, 'Too many guess attempts. Slow down.');
+      return;
+    }
+
     const { room, player } = ctx;
     if (room.phase !== 'playing') return;
 
@@ -695,21 +783,16 @@ export class RoomManager {
       return;
     }
 
-    // Rule #5: Only allow guessing during your own turn
     if (room.turnPlayerId !== player.id) {
-      this.sendError(
-        ws,
-        'NOT_YOUR_TURN',
-        {},
-        'You can only guess during your own turn.'
-      );
+      this.sendError(ws, 'NOT_YOUR_TURN', {}, 'You can only guess during your own turn.');
       return;
     }
 
     const opponent = room.players.find((p) => p.id !== player.id);
     if (!opponent || !opponent.secretCharacterId) return;
 
-    if (!room.activeCharacterIds.includes(characterId)) {
+    const characterId = validateCharacterId(rawCharacterId, new Set(room.activeCharacterIds));
+    if (!characterId) {
       this.sendError(ws, 'INVALID_CHARACTER', {}, 'Invalid character.');
       return;
     }
@@ -802,11 +885,16 @@ export class RoomManager {
   sendChat(ws, rawText) {
     const ctx = this.getContext(ws);
     if (!ctx) return;
-    const { room, player } = ctx;
 
-    const text = String(rawText ?? '').trim().slice(0, 400);
+    if (!this.socketLimiter.consume(`chat:${this.getSocketKey(ws)}`, 5, 6_000)) {
+      this.sendError(ws, 'CHAT_RATE_LIMITED', {}, 'Sending messages too fast. Please wait a few seconds.');
+      return;
+    }
+
+    const text = sanitizeChatMessage(rawText);
     if (!text) return;
 
+    const { room, player } = ctx;
     room.chat.push({
       id: crypto.randomUUID(),
       senderId: player.id,
@@ -881,15 +969,30 @@ export class RoomManager {
   }
 
   handleMessage(ws, rawMessage) {
-    let msg;
-    try {
-      msg = JSON.parse(String(rawMessage));
-    } catch {
-      this.sendError(ws, 'INVALID_JSON', {}, 'Invalid JSON message.');
+    // Global per-socket flood check (max 25 messages / 5 seconds)
+    if (!this.socketLimiter.consume(`global:${this.getSocketKey(ws)}`, 25, 5_000)) {
+      ws._rateViolations = (ws._rateViolations || 0) + 1;
+      this.sendError(ws, 'RATE_LIMITED', {}, 'Too many requests. Slow down.');
+      if (ws._rateViolations >= 3) {
+        ws.close(1008, 'Rate limit exceeded');
+      }
       return;
     }
 
-    switch (msg?.type) {
+    const parsed = safeJsonParse(rawMessage);
+    if (!parsed.ok) {
+      ws._invalidCount = (ws._invalidCount || 0) + 1;
+      this.sendError(ws, 'INVALID_JSON', {}, 'Invalid JSON message.');
+      if (ws._invalidCount >= 5) {
+        ws.close(1008, 'Too many invalid messages');
+      }
+      return;
+    }
+
+    const msg = parsed.data;
+    const type = typeof msg.type === 'string' ? msg.type : '';
+
+    switch (type) {
       case 'create_room':
         this.createRoom(ws, msg.name, msg.avatarId);
         break;
@@ -937,6 +1040,7 @@ export class RoomManager {
         this.makeGuess(ws, msg.characterId);
         break;
       case 'send_chat':
+      case 'chat_message':
         this.sendChat(ws, msg.text);
         break;
       case 'request_rematch':
