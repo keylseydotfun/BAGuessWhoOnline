@@ -500,6 +500,8 @@ def fetch_playable_students(
         raw_club = (s.get("Club") or "").strip()
         club_name = clean_optional_field(club_loc_en.get(raw_club, raw_club))
         club_name_jp = clean_optional_field(club_loc_jp.get(raw_club)) or club_name
+        raw_weapon = clean_optional_field(str(s.get("WeaponType") or ""))
+        weapon_type = raw_weapon.upper() if raw_weapon else None
 
         school_jp = school_loc_jp.get(school, SCHOOL_DISPLAY_NAMES_JP.get(school, school))
 
@@ -526,6 +528,7 @@ def fetch_playable_students(
                 "affiliation": club_name or "",
                 "club_name": club_name,
                 "club_name_jp": club_name_jp,
+                "weapon_type": weapon_type,
                 "age": normalize_age(s.get("CharacterAge")),
                 "height": normalize_height(s.get("CharHeightMetric")),
                 "birthday": normalize_birthday(s.get("Birthday")),
@@ -782,6 +785,7 @@ def fetch_wiki_npcs(
                 "affiliation": c["affiliation"],
                 "club_name": c["club_name"],
                 "club_name_jp": c["club_name_jp"],
+                "weapon_type": None,
                 "age": c["age"],
                 "height": c["height"],
                 "birthday": c["birthday"],
@@ -895,6 +899,7 @@ def prepare_all_assets(
             "affiliation": item.get("affiliation", ""),
             "club_name": item.get("club_name"),
             "club_name_jp": item.get("club_name_jp"),
+            "weapon_type": item.get("weapon_type"),
             "age": item.get("age"),
             "height": item.get("height"),
             "birthday": item.get("birthday"),

@@ -11,6 +11,7 @@ export interface Character {
   affiliation: string;
   club_name: string | null;
   club_name_jp: string | null;
+  weapon_type: string | null;
   age: string | null;
   height: string | null;
   birthday: string | null;

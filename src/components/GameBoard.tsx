@@ -660,6 +660,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           schoolLogoMap={schoolLogoMap}
           eliminatedSet={eliminatedSet}
           phase={phase}
+          includeNpc={options.includeNpc}
           secretConfirmed={me.secretConfirmed}
           undoCount={undoStack.length}
           mobileOpen={mobileSidebarOpen}

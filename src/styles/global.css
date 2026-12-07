@@ -36,6 +36,8 @@ body {
   margin: 0;
   padding: 0;
   min-height: 100%;
+  max-width: 100%;
+  overflow-x: clip;
   font-family: var(--font-sans);
   color: var(--ba-ink);
   background-color: var(--ba-bg);
@@ -60,6 +62,8 @@ select {
 
 .app-root {
   min-height: 100vh;
+  max-width: 100%;
+  overflow-x: clip;
   position: relative;
 }
 
@@ -657,7 +661,9 @@ select {
 
 .lobby-layout {
   min-height: 100vh;
-  max-width: 1180px;
+  max-width: min(1180px, 100%);
+  width: 100%;
+  overflow-x: clip;
   margin: 0 auto;
   padding: 16px 20px 32px;
   display: flex;
@@ -671,6 +677,8 @@ select {
   justify-content: space-between;
   gap: 14px;
   padding: 10px 18px;
+  max-width: 100%;
+  min-width: 0;
   border-radius: 14px;
   border: var(--ba-outline-thick);
   background: linear-gradient(90deg, var(--ba-navy-deep) 0%, var(--ba-navy) 65%, var(--ba-navy-mid) 100%);
@@ -683,6 +691,8 @@ select {
   display: flex;
   align-items: center;
   gap: 12px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .topbar-emblem {
@@ -720,7 +730,10 @@ select {
 .lobby-topbar-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 9px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .topbar-room-chip {
@@ -1200,6 +1213,8 @@ select {
 
 .game-layout {
   min-height: 100vh;
+  max-width: 100%;
+  overflow-x: clip;
   display: flex;
   flex-direction: column;
 }
@@ -1208,6 +1223,7 @@ select {
   position: sticky;
   top: 0;
   z-index: 60;
+  max-width: 100%;
   box-shadow: 0 4px 0 #1d2b44, 0 8px 20px rgba(19, 31, 51, 0.18);
 }
 
@@ -1217,6 +1233,8 @@ select {
   justify-content: space-between;
   gap: 14px;
   padding: 9px 18px;
+  max-width: 100%;
+  min-width: 0;
   background: linear-gradient(90deg, var(--ba-navy-deep) 0%, var(--ba-navy) 55%, var(--ba-navy-mid) 100%);
   color: #ffffff;
   border-bottom: 3px solid #1d2b44;
@@ -1228,6 +1246,8 @@ select {
   align-items: center;
   gap: 10px;
   padding: 5px 12px 5px 5px;
+  min-width: 0;
+  max-width: 100%;
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.1);
   border: 2px solid var(--ba-yellow);
@@ -1310,12 +1330,18 @@ select {
   gap: 14px;
   flex-wrap: wrap;
   justify-content: center;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .counters-pair {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 7px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .counter-chip {
@@ -1380,7 +1406,11 @@ select {
 .turn-controls-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 9px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .turn-pill {
@@ -1448,7 +1478,10 @@ select {
 .hud-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .hud-filter-row {
@@ -1456,6 +1489,8 @@ select {
   align-items: center;
   gap: 9px;
   padding: 8px 18px;
+  max-width: 100%;
+  min-width: 0;
   background: rgba(255, 255, 255, 0.95);
   backdrop-filter: blur(8px);
   border-bottom: 2px solid #1d2b44;
@@ -2006,13 +2041,37 @@ select {
   gap: 10px;
 }
 
+.auto-npc-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1.5px solid #93c5fd;
+  background: #eff6ff;
+}
+
+.auto-npc-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-display);
+  font-size: 0.72rem;
+  font-weight: 900;
+  color: var(--ba-navy);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
 .auto-tabs {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: 5px;
 }
 
 .auto-tab {
+  flex: 1 1 70px;
+  text-align: center;
   padding: 5px 6px;
   border-radius: 8px;
   border: 1.5px solid #1d2b44;
@@ -2057,6 +2116,18 @@ select {
   background: #ffffff;
   font-size: 0.84rem;
   font-weight: 700;
+}
+
+.auto-gl-note {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: #e0f2fe;
+  border: 1px solid #bae6fd;
+  font-size: 0.7rem;
+  line-height: 1.35;
+  color: #075985;
+  font-weight: 600;
 }
 
 .auto-safeguard-note {
@@ -2907,12 +2978,48 @@ select {
   }
 }
 
-@media (max-width: 600px) {
-  .hud-top-row,
-  .hud-filter-row {
-    padding: 8px 12px;
+@media (max-width: 768px) {
+  .lobby-layout {
+    padding: 12px 12px 24px;
   }
 
+  .ba-topbar {
+    padding: 10px 12px;
+    gap: 10px;
+  }
+
+  .lobby-topbar-actions {
+    width: 100%;
+    justify-content: flex-end;
+    gap: 7px;
+  }
+
+  .hud-top-row {
+    padding: 8px 12px;
+    gap: 10px;
+    justify-content: center;
+  }
+
+  .hud-center,
+  .hud-actions {
+    width: 100%;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .hud-filter-row {
+    padding: 8px 12px;
+    gap: 7px;
+  }
+
+  .search-input-wrap {
+    min-width: 140px;
+    max-width: none;
+    flex: 1 1 180px;
+  }
+}
+
+@media (max-width: 600px) {
   .hide-mobile,
   .hud-mode-tag {
     display: none;
@@ -2931,6 +3038,95 @@ select {
   .result-reveal-grid {
     gap: 12px;
     padding: 16px;
+  }
+}
+
+@media (max-width: 480px) {
+  .lobby-layout {
+    padding: 10px 8px 22px;
+  }
+
+  .ba-topbar {
+    padding: 9px 10px;
+    gap: 8px;
+  }
+
+  .lobby-topbar-actions {
+    justify-content: flex-start;
+    gap: 6px;
+  }
+
+  .topbar-room-chip {
+    padding: 4px 8px;
+    font-size: 0.72rem;
+  }
+
+  .lobby-topbar-actions .btn-game {
+    padding: 5px 9px;
+    font-size: 0.75rem;
+  }
+
+  .hud-top-row {
+    padding: 7px 8px;
+    gap: 8px;
+  }
+
+  .secret-widget {
+    width: 100%;
+  }
+
+  .secret-meta {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .secret-name {
+    max-width: 100%;
+  }
+
+  .counter-chip {
+    padding: 5px 8px;
+    gap: 5px;
+  }
+
+  .counter-who {
+    max-width: 74px;
+    font-size: 0.72rem;
+  }
+
+  .counter-chip strong {
+    font-size: 0.96rem;
+  }
+
+  .hud-actions {
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .hud-actions .btn-game {
+    padding: 6px 9px;
+    font-size: 0.76rem;
+  }
+
+  .btn-end-turn {
+    padding: 7px 12px;
+    font-size: 0.82rem;
+    max-width: 100%;
+  }
+
+  .hud-filter-row {
+    padding: 7px 8px;
+    gap: 6px;
+  }
+
+  .search-input-wrap {
+    min-width: 0;
+    flex: 1 1 100%;
+  }
+
+  .select-control {
+    max-width: 100%;
+    min-width: 0;
   }
 }
 

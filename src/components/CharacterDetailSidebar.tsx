@@ -17,6 +17,8 @@ import {
   ChevronDown,
   ChevronUp,
   Sparkles,
+  Crosshair,
+  ShieldAlert,
 } from 'lucide-react';
 import type { Character, RoomPhase, SchoolMeta } from '../types';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -27,14 +29,17 @@ import {
   formatBirthdayLocalized,
   formatDateLocalized,
   formatMonthLocalized,
+  formatWeaponTypeLocalized,
   getAgeMatches,
   getCharDisplayName,
   getClubDisplayName,
   getClubMatches,
   getDateMatches,
   getHeightMatches,
+  getNpcMatches,
   getSchoolDisplayName,
   getSchoolMatches,
+  getWeaponMatches,
   parseAge,
   parseHeightCm,
   parseIsoDate,
@@ -51,6 +56,7 @@ interface CharacterDetailSidebarProps {
   schoolLogoMap: Record<string, string>;
   eliminatedSet: Set<string>;
   phase: RoomPhase;
+  includeNpc: boolean;
   secretConfirmed: boolean;
   undoCount: number;
   mobileOpen: boolean;
@@ -65,7 +71,7 @@ interface CharacterDetailSidebarProps {
   onResetAll: () => void;
 }
 
-type AutoTab = 'school' | 'club' | 'age' | 'height' | 'jp' | 'gl';
+type AutoTab = 'school' | 'club' | 'weapon' | 'age' | 'height' | 'jp' | 'gl';
 
 export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
   character,
@@ -78,6 +84,7 @@ export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
   schoolLogoMap,
   eliminatedSet,
   phase,
+  includeNpc,
   secretConfirmed,
   undoCount,
   mobileOpen,
@@ -96,6 +103,7 @@ export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
   const [autoTab, setAutoTab] = useState<AutoTab>('school');
   const [selectedSchool, setSelectedSchool] = useState<string>('');
   const [selectedClub, setSelectedClub] = useState<string>('');
+  const [selectedWeapon, setSelectedWeapon] = useState<string>('');
   const [ageInput, setAgeInput] = useState<string>('16');
   const [heightInput, setHeightInput] = useState<string>('155');
   const [jpDateInput, setJpDateInput] = useState<string>('2023-01-01');
@@ -125,6 +133,22 @@ export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
     }
   }, [clubOptions, selectedClub]);
 
+  const weaponOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const c of activeCharacters) {
+      if (c.weapon_type) set.add(c.weapon_type);
+    }
+    return Array.from(set)
+      .sort((a, b) => a.localeCompare(b))
+      .map((value) => ({ value, label: formatWeaponTypeLocalized(value, lang) }));
+  }, [activeCharacters, lang]);
+
+  useEffect(() => {
+    if (weaponOptions.length > 0 && !weaponOptions.some((w) => w.value === selectedWeapon)) {
+      setSelectedWeapon(weaponOptions[0].value);
+    }
+  }, [weaponOptions, selectedWeapon]);
+
   const isPlaying = phase === 'playing';
   const charEliminated = character ? eliminatedSet.has(character.id) : false;
 
@@ -145,6 +169,10 @@ export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
     const otherSchools = getSchoolMatches(activeCharacters, eliminatedSet, character.school, 'other');
     const sameClub = getClubMatches(activeCharacters, eliminatedSet, character.club_name, 'same');
     const otherClubs = getClubMatches(activeCharacters, eliminatedSet, character.club_name, 'other');
+    const sameWeapon = getWeaponMatches(activeCharacters, eliminatedSet, character.weapon_type, 'same');
+    const otherWeapons = getWeaponMatches(activeCharacters, eliminatedSet, character.weapon_type, 'other');
+    const allNpcs = getNpcMatches(activeCharacters, eliminatedSet, 'npcs');
+    const nonNpcs = getNpcMatches(activeCharacters, eliminatedSet, 'non_npcs');
 
     const parsedAge = parseAge(character.age);
     const ageLt = getAgeMatches(activeCharacters, eliminatedSet, parsedAge, 'lt');
@@ -171,10 +199,15 @@ export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
     return {
       schoolLabel: lang === 'ja' ? character.school_jp : getSchoolTheme(character.school).label,
       clubLabel: getClubDisplayName(character, lang),
+      weaponLabel: formatWeaponTypeLocalized(character.weapon_type, lang),
       sameSchool,
       otherSchools,
       sameClub,
       otherClubs,
+      sameWeapon,
+      otherWeapons,
+      allNpcs,
+      nonNpcs,
       parsedAge,
       ageLt,
       ageEq,
@@ -206,6 +239,10 @@ export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
       schoolOther: getSchoolMatches(activeCharacters, eliminatedSet, selectedSchool, 'other'),
       clubSame: getClubMatches(activeCharacters, eliminatedSet, selectedClub || null, 'same'),
       clubOther: getClubMatches(activeCharacters, eliminatedSet, selectedClub || null, 'other'),
+      weaponSame: getWeaponMatches(activeCharacters, eliminatedSet, selectedWeapon || null, 'same'),
+      weaponOther: getWeaponMatches(activeCharacters, eliminatedSet, selectedWeapon || null, 'other'),
+      allNpcs: getNpcMatches(activeCharacters, eliminatedSet, 'npcs'),
+      nonNpcs: getNpcMatches(activeCharacters, eliminatedSet, 'non_npcs'),
       ageLt: getAgeMatches(activeCharacters, eliminatedSet, ageNum, 'lt'),
       ageEq: getAgeMatches(activeCharacters, eliminatedSet, ageNum, 'eq'),
       ageGt: getAgeMatches(activeCharacters, eliminatedSet, ageNum, 'gt'),
@@ -233,6 +270,7 @@ export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
     jpDateInput,
     selectedClub,
     selectedSchool,
+    selectedWeapon,
   ]);
 
   const showMaskedSecret = isViewingOwnSecret && secretHidden;
@@ -433,6 +471,15 @@ export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
                           <strong className="spec-val">{clubName || t('unknown')}</strong>
                         </div>
 
+                        <div className="spec-item is-wide">
+                          <span className="spec-label">
+                            <Crosshair size={12} /> {t('specWeapon')}
+                          </span>
+                          <strong className="spec-val">
+                            {formatWeaponTypeLocalized(character.weapon_type, lang)}
+                          </strong>
+                        </div>
+
                         <div className="spec-item">
                           <span className="spec-label">
                             <Calendar size={12} /> {t('specAge')}
@@ -578,6 +625,70 @@ export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
                                   {t('keepOnlyClubBtn')}{' '}
                                   <span className="neg-count tabular">
                                     (-{charQuickActions.otherClubs.length})
+                                  </span>
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          {character.is_npc && includeNpc && (
+                            <div className="quick-group">
+                              <span className="quick-group-label">{t('quickNpcLabel')}</span>
+                              <div className="quick-btn-row">
+                                <button
+                                  type="button"
+                                  className="btn-auto"
+                                  disabled={charQuickActions.allNpcs.length === 0}
+                                  onClick={() => onEliminateBatch(charQuickActions.allNpcs)}
+                                >
+                                  {t('elimAllNpcsBtn')}{' '}
+                                  <span className="neg-count tabular">
+                                    (-{charQuickActions.allNpcs.length})
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn-auto is-keep"
+                                  disabled={charQuickActions.nonNpcs.length === 0}
+                                  onClick={() => onEliminateBatch(charQuickActions.nonNpcs)}
+                                >
+                                  {t('keepOnlyNpcsBtn')}{' '}
+                                  <span className="neg-count tabular">
+                                    (-{charQuickActions.nonNpcs.length})
+                                  </span>
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          {character.weapon_type && (
+                            <div className="quick-group">
+                              <span className="quick-group-label">
+                                {t('quickWeaponLabel', {
+                                  weapon: charQuickActions.weaponLabel,
+                                })}
+                              </span>
+                              <div className="quick-btn-row">
+                                <button
+                                  type="button"
+                                  className="btn-auto"
+                                  disabled={charQuickActions.sameWeapon.length === 0}
+                                  onClick={() => onEliminateBatch(charQuickActions.sameWeapon)}
+                                >
+                                  {t('elimWeaponBtn')}{' '}
+                                  <span className="neg-count tabular">
+                                    (-{charQuickActions.sameWeapon.length})
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn-auto is-keep"
+                                  disabled={charQuickActions.otherWeapons.length === 0}
+                                  onClick={() => onEliminateBatch(charQuickActions.otherWeapons)}
+                                >
+                                  {t('keepOnlyWeaponBtn')}{' '}
+                                  <span className="neg-count tabular">
+                                    (-{charQuickActions.otherWeapons.length})
                                   </span>
                                 </button>
                               </div>
@@ -809,11 +920,41 @@ export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
 
               {autoOpen && (
                 <div className="auto-elim-body">
+                  {includeNpc && (
+                    <div className="auto-npc-box">
+                      <span className="auto-npc-title">
+                        <ShieldAlert size={13} />
+                        <span>{t('autoNpcTitle')}</span>
+                      </span>
+                      <div className="quick-btn-row">
+                        <button
+                          type="button"
+                          className="btn-auto"
+                          disabled={freeMatches.allNpcs.length === 0}
+                          onClick={() => onEliminateBatch(freeMatches.allNpcs)}
+                        >
+                          {t('elimAllNpcsBtn')}{' '}
+                          <span className="neg-count tabular">(-{freeMatches.allNpcs.length})</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-auto is-keep"
+                          disabled={freeMatches.nonNpcs.length === 0}
+                          onClick={() => onEliminateBatch(freeMatches.nonNpcs)}
+                        >
+                          {t('keepOnlyNpcsBtn')}{' '}
+                          <span className="neg-count tabular">(-{freeMatches.nonNpcs.length})</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="auto-tabs">
                     {(
                       [
                         ['school', t('tabSchool')],
                         ['club', t('tabClub')],
+                        ['weapon', t('tabWeapon')],
                         ['age', t('tabAge')],
                         ['height', t('tabHeight')],
                         ['jp', t('tabJp')],
@@ -907,6 +1048,46 @@ export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
                           {t('keepOnlyClubBtn')}{' '}
                           <span className="neg-count tabular">
                             (-{freeMatches.clubOther.length})
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {autoTab === 'weapon' && (
+                    <div className="auto-controls">
+                      <select
+                        className="select-control"
+                        value={selectedWeapon}
+                        onChange={(e) => setSelectedWeapon(e.target.value)}
+                      >
+                        {weaponOptions.map((wp) => (
+                          <option key={wp.value} value={wp.value}>
+                            {wp.label}
+                          </option>
+                        ))}
+                      </select>
+                      <div className="quick-btn-row">
+                        <button
+                          type="button"
+                          className="btn-auto"
+                          disabled={freeMatches.weaponSame.length === 0}
+                          onClick={() => onEliminateBatch(freeMatches.weaponSame)}
+                        >
+                          {t('elimThisWeaponBtn')}{' '}
+                          <span className="neg-count tabular">
+                            (-{freeMatches.weaponSame.length})
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-auto is-keep"
+                          disabled={freeMatches.weaponOther.length === 0}
+                          onClick={() => onEliminateBatch(freeMatches.weaponOther)}
+                        >
+                          {t('keepOnlyWeaponBtn')}{' '}
+                          <span className="neg-count tabular">
+                            (-{freeMatches.weaponOther.length})
                           </span>
                         </button>
                       </div>
@@ -1128,6 +1309,7 @@ export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
                           <span className="neg-count tabular">(-{freeMatches.glGt.length})</span>
                         </button>
                       </div>
+                      <p className="auto-gl-note">{t('glDateJpOnlyNote')}</p>
                     </div>
                   )}
 

@@ -28,6 +28,28 @@ export function getClubDisplayName(char: Character, lang: Language): string | nu
   return lang === 'ja' ? char.club_name_jp || char.club_name : char.club_name;
 }
 
+const WEAPON_TYPE_LABELS: Record<string, { en: string; ja: string }> = {
+  AR: { en: 'AR (Assault Rifle)', ja: 'AR（アサルトライフル）' },
+  SR: { en: 'SR (Sniper Rifle)', ja: 'SR（スナイパーライフル）' },
+  SG: { en: 'SG (Shotgun)', ja: 'SG（ショットガン）' },
+  SMG: { en: 'SMG (Submachine Gun)', ja: 'SMG（サブマシンガン）' },
+  HG: { en: 'HG (Handgun)', ja: 'HG（ハンドガン）' },
+  MG: { en: 'MG (Machine Gun)', ja: 'MG（マシンガン）' },
+  RL: { en: 'RL (Rocket Launcher)', ja: 'RL（ロケットランチャー）' },
+  GL: { en: 'GL (Grenade Launcher)', ja: 'GL（グレネードランチャー）' },
+  MT: { en: 'MT (Mortar)', ja: 'MT（迫撃砲）' },
+  RG: { en: 'RG (Railgun)', ja: 'RG（レールガン）' },
+  FT: { en: 'FT (Flamethrower)', ja: 'FT（火炎放射器）' },
+};
+
+export function formatWeaponTypeLocalized(
+  weaponType: string | null,
+  lang: Language
+): string {
+  if (!weaponType) return '—';
+  return WEAPON_TYPE_LABELS[weaponType]?.[lang] ?? weaponType;
+}
+
 export function matchesCharSearch(
   char: Character,
   schoolLabelEn: string,
@@ -163,6 +185,34 @@ export function getClubMatches(
     .map((c) => c.id);
 }
 
+export function getWeaponMatches(
+  activeChars: Character[],
+  eliminatedSet: Set<string>,
+  weaponType: string | null,
+  mode: 'same' | 'other' = 'same'
+): string[] {
+  if (!weaponType) return [];
+  return activeChars
+    .filter((c) => {
+      if (eliminatedSet.has(c.id)) return false;
+      return mode === 'same' ? c.weapon_type === weaponType : c.weapon_type !== weaponType;
+    })
+    .map((c) => c.id);
+}
+
+export function getNpcMatches(
+  activeChars: Character[],
+  eliminatedSet: Set<string>,
+  mode: 'npcs' | 'non_npcs'
+): string[] {
+  return activeChars
+    .filter((c) => {
+      if (eliminatedSet.has(c.id)) return false;
+      return mode === 'npcs' ? c.is_npc === true : c.is_npc === false;
+    })
+    .map((c) => c.id);
+}
+
 export function getAgeMatches(
   activeChars: Character[],
   eliminatedSet: Set<string>,
@@ -216,8 +266,17 @@ export function getDateMatches(
   return activeChars
     .filter((c) => {
       if (eliminatedSet.has(c.id)) return false;
+      // NPCs have no playable JP/Global release dates and are never eliminated by date filters.
+      if (c.is_npc) return false;
+
       const val = parseIsoDate(c[field]);
-      if (val === null) return false;
+      if (val === null) {
+        // Playable JP-only students not yet released on Global count as +Infinity (released after any Global date).
+        if (field === 'release_date_global') {
+          return op === 'gt';
+        }
+        return false;
+      }
       if (op === 'eq') return val === validTarget;
       if (op === 'same_month') return val.slice(0, 7) === targetMonth;
       if (op === 'same_year') return val.slice(0, 4) === targetYear;
