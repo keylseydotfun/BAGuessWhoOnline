@@ -5,15 +5,23 @@ export interface Character {
   family_name: string;
   school: string;
   affiliation: string;
+  club_name: string | null;
+  age: string | null;
+  height: string | null;
+  birthday: string | null;
+  release_date_jp: string | null;
+  release_date_global: string | null;
   source: 'global' | 'jp' | 'npc';
   is_npc: boolean;
   is_collab: boolean;
   enabled: boolean;
   sprite: string;
-  width: number;
-  height: number;
+  sprite_width: number;
+  sprite_height: number;
   aspect_ratio: number;
   focal_x: number;
+  focal_y: number;
+  scale: number;
 }
 
 export interface SchoolMeta {
@@ -31,11 +39,23 @@ export interface RosterData {
   characters: Character[];
 }
 
+export type GuessMode = 'sudden_death' | 'until_found';
+
 export interface RoomOptions {
   includeNpc: boolean;
   includeJp: boolean;
   includeCollab: boolean;
   secretMode: 'random' | 'manual';
+  guessMode: GuessMode;
+}
+
+export interface WrongGuessEvent {
+  id: string;
+  guesserId: string;
+  guesserName: string;
+  characterId: string;
+  characterName: string;
+  timestamp: number;
 }
 
 export interface ChatMessage {
@@ -57,6 +77,7 @@ export interface MeState {
   secretConfirmed: boolean;
   eliminatedIds: string[];
   remainingCount: number;
+  failedGuesses: number;
   rematchRequested: boolean;
 }
 
@@ -68,6 +89,7 @@ export interface OpponentState {
   connected: boolean;
   secretConfirmed: boolean;
   remainingCount: number;
+  failedGuesses: number;
   rematchRequested: boolean;
 }
 
@@ -90,6 +112,7 @@ export interface RoomState {
   activeCount: number;
   turnPlayerId: string | null;
   turnNumber: number;
+  lastWrongGuess: WrongGuessEvent | null;
   chat: ChatMessage[];
   result: GameResult | null;
   me: MeState;

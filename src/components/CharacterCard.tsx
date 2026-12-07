@@ -28,11 +28,10 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(
   }) => {
     const theme = getSchoolTheme(character.school);
 
-    // Keep wide-winged / wide-weapon characters at normal human scale,
-    // centered horizontally on their computed upper-body focal_x.
-    const spriteHeightPct =
-      character.aspect_ratio > 1.35 ? 88 : character.aspect_ratio > 1.05 ? 92 : 95;
-    const translateXPct = -(character.focal_x * 100);
+    // Framing values come directly from roster.json (auto-computed or FRAMING_OVERRIDES)
+    const focalX = typeof character.focal_x === 'number' ? character.focal_x : 50;
+    const focalY = typeof character.focal_y === 'number' ? character.focal_y : 24;
+    const scale = typeof character.scale === 'number' ? character.scale : 1;
 
     const handleContextMenu = (e: React.MouseEvent) => {
       e.preventDefault();
@@ -70,7 +69,8 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(
         role="button"
         tabIndex={0}
         aria-pressed={eliminated}
-        aria-label={`${character.name} (${theme.label})${eliminated ? ' — éliminé' : ''}`}
+        aria-label={`${character.name} (${theme.label})${eliminated ? ' — éliminée' : ''}`}
+        title={eliminated ? `${character.name} (Éliminée — cliquer pour réafficher)` : character.name}
         className={`ba-card ${eliminated ? 'is-eliminated' : ''} ${selected ? 'is-selected' : ''} ${compact ? 'is-compact' : ''}`}
         onClick={() => onSelect(character)}
         onContextMenu={handleContextMenu}
@@ -78,13 +78,15 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(
       >
         <div className="ba-card-inner">
           {/* FRONT FACE */}
-          <div className="ba-card-face ba-card-front" style={{ background: theme.gradient }}>
+          <div className="card-face card-front" style={{ background: theme.gradient }}>
             <div
               className="ba-card-pattern"
               style={{
                 backgroundImage: theme.pattern,
                 backgroundSize:
-                  character.school === 'Millennium' || character.school === 'SRT' || character.school === 'NPC'
+                  character.school === 'Millennium' ||
+                  character.school === 'SRT' ||
+                  character.school === 'NPC'
                     ? '20px 20px'
                     : 'auto',
               }}
@@ -104,7 +106,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(
             {/* Status micro-tag top-left */}
             {showTag && !compact && <span className={`ba-card-tag ${tagClass}`}>{tagText}</span>}
 
-            {/* Standing CG sprite centered on focal_x */}
+            {/* Standing CG sprite centered using focal_x, focal_y & scale */}
             <div className="ba-card-sprite-wrap">
               <img
                 src={assetUrl(character.sprite)}
@@ -114,8 +116,9 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(
                 decoding="async"
                 draggable={false}
                 style={{
-                  height: `${spriteHeightPct}%`,
-                  transform: `translateX(${translateXPct.toFixed(2)}%)`,
+                  objectPosition: `${focalX}% ${focalY}%`,
+                  transformOrigin: `${focalX}% ${focalY}%`,
+                  transform: `translateX(${(-focalX).toFixed(2)}%) scale(${scale})`,
                 }}
               />
             </div>
@@ -123,9 +126,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(
             {/* Bottom readability gradient + full name */}
             <div className="ba-card-scrim" />
             <div className="ba-card-name-wrap">
-              <span className="ba-card-name" title={character.name}>
-                {character.name}
-              </span>
+              <span className="ba-card-name">{character.name}</span>
             </div>
 
             {/* Hover magnifier button */}
@@ -133,8 +134,8 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(
               <button
                 type="button"
                 className="ba-card-zoom-btn"
-                title="Aperçu agrandi (ou clic droit)"
-                aria-label={`Aperçu agrandi de ${character.name}`}
+                title="Fiche élève & aperçu HD (ou clic droit)"
+                aria-label={`Fiche détaillée de ${character.name}`}
                 onClick={handleZoomClick}
               >
                 <Search size={13} strokeWidth={2.5} />
@@ -148,22 +149,24 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(
             )}
           </div>
 
-          {/* BACK FACE (SCHALE tactical card back) */}
-          <div className="ba-card-face ba-card-back">
-            <div className="ba-card-back-grid" />
-            <div className="ba-card-back-stripe" />
-            <img
-              src={assetUrl(schaleLogo)}
-              alt="SCHALE"
-              className="ba-card-back-logo"
-              loading="lazy"
-              decoding="async"
-              draggable={false}
-            />
-            <span className="ba-card-back-label">SCHALE</span>
-            <span className="ba-card-back-name" title={character.name}>
-              {character.name}
-            </span>
+          {/* OPAQUE SCHALE BACK FACE (Eliminated) */}
+          <div className="card-face card-back" aria-hidden={!eliminated}>
+            <div className="card-back-grid" />
+            <div className="card-back-tri-tl" />
+            <div className="card-back-tri-br" />
+            <div className="card-back-ring">
+              <img
+                src={assetUrl(schaleLogo)}
+                alt="SCHALE"
+                className="card-back-logo"
+                loading="lazy"
+                decoding="async"
+                draggable={false}
+              />
+            </div>
+            <div className="card-back-stamp">
+              <span>ÉLIMINÉE</span>
+            </div>
           </div>
         </div>
       </div>

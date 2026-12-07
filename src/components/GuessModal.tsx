@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { X, Search, Target, AlertTriangle } from 'lucide-react';
-import type { Character, SchoolMeta } from '../types';
+import { X, Search, Target, AlertTriangle, Info } from 'lucide-react';
+import type { Character, GuessMode, SchoolMeta } from '../types';
 import { CharacterCard } from './CharacterCard';
 
 interface GuessModalProps {
@@ -10,6 +10,8 @@ interface GuessModalProps {
   schoolLogoMap: Record<string, string>;
   schools: SchoolMeta[];
   schaleLogo: string;
+  guessMode: GuessMode;
+  turnNumber: number;
   onConfirmGuess: (characterId: string) => void;
   onClose: () => void;
 }
@@ -21,6 +23,8 @@ export const GuessModal: React.FC<GuessModalProps> = ({
   schoolLogoMap,
   schools,
   schaleLogo,
+  guessMode,
+  turnNumber,
   onConfirmGuess,
   onClose,
 }) => {
@@ -55,7 +59,7 @@ export const GuessModal: React.FC<GuessModalProps> = ({
       if (onlyRemaining && eliminatedIds.has(c.id)) return false;
       if (schoolFilter !== 'ALL' && c.school !== schoolFilter) return false;
       if (q) {
-        const hay = `${c.name} ${c.short_name} ${c.school} ${c.affiliation}`
+        const hay = `${c.name} ${c.short_name} ${c.school} ${c.club_name || ''} ${c.affiliation}`
           .normalize('NFKD')
           .replace(/[\u0300-\u036f]/g, '')
           .toLowerCase();
@@ -72,28 +76,43 @@ export const GuessModal: React.FC<GuessModalProps> = ({
 
   if (!open) return null;
 
+  const isSuddenDeath = guessMode === 'sudden_death';
+  const lockedTurn1 = turnNumber < 2;
+
   return (
     <div className="modal-backdrop" onClick={onClose} role="dialog" aria-modal="true">
       <div className="guess-modal" onClick={(e) => e.stopPropagation()}>
         <div className="guess-modal-header">
           <div className="guess-modal-title-group">
-            <Target size={22} className="accent-icon" />
+            <div className="guess-icon-badge">
+              <Target size={20} />
+            </div>
             <div>
-              <h2>Proposer une réponse finale</h2>
-              <p>Choisissez le personnage secret de votre adversaire.</p>
+              <h2>PROPOSER UNE RÉPONSE FINALE</h2>
+              <p>
+                Mode actif :{' '}
+                <strong>
+                  {isSuddenDeath ? 'Mort subite (défaite si faux)' : 'Jouer jusqu’à trouver'}
+                </strong>
+              </p>
             </div>
           </div>
-          <button type="button" className="modal-close-inline" onClick={onClose} aria-label="Fermer">
-            <X size={20} />
+          <button
+            type="button"
+            className="modal-close-inline is-dark"
+            onClick={onClose}
+            aria-label="Fermer"
+          >
+            <X size={18} />
           </button>
         </div>
 
         <div className="guess-modal-filters">
           <div className="search-input-wrap">
-            <Search size={16} />
+            <Search size={15} />
             <input
               type="text"
-              placeholder="Rechercher par nom..."
+              placeholder="Rechercher par nom, école ou club..."
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               autoFocus
@@ -154,16 +173,33 @@ export const GuessModal: React.FC<GuessModalProps> = ({
         </div>
 
         <div className="guess-modal-footer">
-          <div className="guess-warning">
-            <AlertTriangle size={16} />
+          <div className={`guess-notice ${isSuddenDeath ? 'is-danger' : 'is-info'}`}>
+            {isSuddenDeath ? <AlertTriangle size={17} /> : <Info size={17} />}
             <span>
-              {selectedChar ? (
+              {lockedTurn1 ? (
+                'La réponse finale est verrouillée au tour 1 — débloquée à partir du tour 2.'
+              ) : isSuddenDeath ? (
+                selectedChar ? (
+                  <>
+                    <strong>Mort subite :</strong> vous proposez <strong>{selectedChar.name}</strong>.
+                    En cas d’erreur, la défaite est immédiate !
+                  </>
+                ) : (
+                  <>
+                    <strong>Mode Mort subite :</strong> une mauvaise réponse fait immédiatement
+                    perdre la partie et révèle les deux cartes.
+                  </>
+                )
+              ) : selectedChar ? (
                 <>
-                  Proposition : <strong>{selectedChar.name}</strong>. En cas d’erreur, l’adversaire
-                  gagne !
+                  <strong>Jusqu’à trouver :</strong> si <strong>{selectedChar.name}</strong> est
+                  incorrect, la carte sera éliminée et le tour passera à l’adversaire.
                 </>
               ) : (
-                'Sélectionnez un personnage ci-dessus. Une mauvaise réponse donne la victoire à l’adversaire.'
+                <>
+                  <strong>Mode Jusqu’à trouver :</strong> en cas d’erreur, la carte tentée est
+                  éliminée automatiquement et le tour passe à l’adversaire.
+                </>
               )}
             </span>
           </div>
@@ -173,12 +209,14 @@ export const GuessModal: React.FC<GuessModalProps> = ({
             </button>
             <button
               type="button"
-              className="btn btn-danger"
-              disabled={!selectedChar}
-              onClick={() => selectedChar && onConfirmGuess(selectedChar.id)}
+              className={`btn-skew ${isSuddenDeath ? 'btn-skew-danger' : 'btn-skew-yellow'}`}
+              disabled={!selectedChar || lockedTurn1}
+              onClick={() => selectedChar && !lockedTurn1 && onConfirmGuess(selectedChar.id)}
             >
-              <Target size={16} />
-              Valider ma réponse
+              <span className="btn-skew-inner">
+                <Target size={16} />
+                CONFIRMER
+              </span>
             </button>
           </div>
         </div>
