@@ -44,6 +44,11 @@ export class RoomManager {
     room.lastActivity = Date.now();
   }
 
+  computeTurnNumber(room) {
+    if (room.phase !== 'playing' && room.phase !== 'finished') return 0;
+    return Math.floor(room.turnsCompleted / 2) + 1;
+  }
+
   cleanupInactiveRooms() {
     const now = Date.now();
     for (const [code, room] of this.rooms.entries()) {
@@ -99,8 +104,10 @@ export class RoomManager {
         activeCharacterIds: activeIds,
         activeCount,
         turnPlayerId: room.turnPlayerId,
-        turnNumber: room.turnNumber,
+        turnsCompleted: room.turnsCompleted,
+        turnNumber: this.computeTurnNumber(room),
         lastWrongGuess: room.lastWrongGuess,
+        rulesChangedAlert: room.rulesChangedAlert,
         chat: room.chat,
         result: room.phase === 'finished' ? room.result : null,
         me: {
@@ -173,8 +180,9 @@ export class RoomManager {
       activeCharacterIds: [],
       players: [player],
       turnPlayerId: null,
-      turnNumber: 0,
+      turnsCompleted: 0,
       lastWrongGuess: null,
+      rulesChangedAlert: null,
       chat: [],
       result: null,
     };
@@ -334,8 +342,9 @@ export class RoomManager {
     room.phase = 'lobby';
     room.activeCharacterIds = [];
     room.turnPlayerId = null;
-    room.turnNumber = 0;
+    room.turnsCompleted = 0;
     room.lastWrongGuess = null;
+    room.rulesChangedAlert = null;
     room.result = null;
     this.addSystemMessage(room, `${player.name} a quitté le salon.`);
     this.touch(room);
@@ -358,20 +367,71 @@ export class RoomManager {
     if (!player.isHost || room.phase !== 'lobby') return;
 
     const opts = room.options;
-    if (typeof nextOptions?.includeNpc === 'boolean') {
-      opts.includeNpc = nextOptions.includeNpc;
+    let changed = false;
+
+    const nextIncludeNpc =
+      typeof nextOptions?.includeNpc === 'boolean'
+        ? nextOptions.includeNpc
+        : typeof nextOptions?.includeNpcs === 'boolean'
+          ? nextOptions.includeNpcs
+          : undefined;
+    if (nextIncludeNpc !== undefined && nextIncludeNpc !== opts.includeNpc) {
+      opts.includeNpc = nextIncludeNpc;
+      changed = true;
     }
-    if (typeof nextOptions?.includeJp === 'boolean') {
-      opts.includeJp = nextOptions.includeJp;
+
+    const nextIncludeJp =
+      typeof nextOptions?.includeJp === 'boolean'
+        ? nextOptions.includeJp
+        : typeof nextOptions?.includeJpOnly === 'boolean'
+          ? nextOptions.includeJpOnly
+          : undefined;
+    if (nextIncludeJp !== undefined && nextIncludeJp !== opts.includeJp) {
+      opts.includeJp = nextIncludeJp;
+      changed = true;
     }
-    if (typeof nextOptions?.includeCollab === 'boolean') {
-      opts.includeCollab = nextOptions.includeCollab;
+
+    const nextIncludeCollab =
+      typeof nextOptions?.includeCollab === 'boolean'
+        ? nextOptions.includeCollab
+        : typeof nextOptions?.includeCollabs === 'boolean'
+          ? nextOptions.includeCollabs
+          : undefined;
+    if (nextIncludeCollab !== undefined && nextIncludeCollab !== opts.includeCollab) {
+      opts.includeCollab = nextIncludeCollab;
+      changed = true;
     }
-    if (nextOptions?.secretMode === 'random' || nextOptions?.secretMode === 'manual') {
+
+    if (
+      (nextOptions?.secretMode === 'random' || nextOptions?.secretMode === 'manual') &&
+      nextOptions.secretMode !== opts.secretMode
+    ) {
       opts.secretMode = nextOptions.secretMode;
+      changed = true;
     }
-    if (nextOptions?.guessMode === 'sudden_death' || nextOptions?.guessMode === 'until_found') {
+
+    if (
+      (nextOptions?.guessMode === 'sudden_death' || nextOptions?.guessMode === 'until_found') &&
+      nextOptions.guessMode !== opts.guessMode
+    ) {
       opts.guessMode = nextOptions.guessMode;
+      changed = true;
+    }
+
+    if (changed) {
+      const guest = room.players.find((p) => !p.isHost);
+      if (guest && guest.ready) {
+        guest.ready = false;
+        room.rulesChangedAlert = {
+          id: crypto.randomUUID(),
+          timestamp: Date.now(),
+          message: `${player.name} a modifié les règles du salon — reconfirmez « Je suis prêt » !`,
+        };
+        this.addSystemMessage(
+          room,
+          `${player.name} a modifié les règles : ${guest.name} doit reconfirmer « Je suis prêt ».`
+        );
+      }
     }
 
     this.touch(room);
@@ -385,6 +445,9 @@ export class RoomManager {
     if (room.phase !== 'lobby') return;
 
     player.ready = !player.ready;
+    if (!player.isHost && player.ready) {
+      room.rulesChangedAlert = null;
+    }
     this.touch(room);
     this.broadcastState(room);
   }
@@ -403,9 +466,10 @@ export class RoomManager {
 
     room.activeCharacterIds = activeChars.map((c) => c.id);
     room.result = null;
-    room.turnNumber = 0;
+    room.turnsCompleted = 0;
     room.turnPlayerId = null;
     room.lastWrongGuess = null;
+    room.rulesChangedAlert = null;
 
     for (const p of room.players) {
       p.ready = false;
@@ -430,11 +494,11 @@ export class RoomManager {
 
       room.phase = 'playing';
       room.turnPlayerId = room.players[crypto.randomInt(2)].id;
-      room.turnNumber = 1;
+      room.turnsCompleted = 0;
       const starter = room.players.find((p) => p.id === room.turnPlayerId);
       this.addSystemMessage(
         room,
-        `La partie commence (${activeChars.length} personnages) ! Tour 1 : ${starter?.name} a l’initiative.`
+        `La partie commence (${activeChars.length} personnages) ! Tour 1 : ${starter?.name} commence.`
       );
     } else {
       room.phase = 'choosing';
@@ -494,11 +558,11 @@ export class RoomManager {
     if (room.players.length === 2 && room.players.every((p) => p.secretConfirmed && p.secretCharacterId)) {
       room.phase = 'playing';
       room.turnPlayerId = room.players[crypto.randomInt(2)].id;
-      room.turnNumber = 1;
+      room.turnsCompleted = 0;
       const starter = room.players.find((p) => p.id === room.turnPlayerId);
       this.addSystemMessage(
         room,
-        `Les deux cartes secrètes sont verrouillées ! Tour 1 : ${starter?.name} commence.`
+        `Les deux cartes secrètes sont prêtes ! Tour 1 : ${starter?.name} commence.`
       );
     }
 
@@ -522,6 +586,26 @@ export class RoomManager {
     this.broadcastState(room);
   }
 
+  setEliminatedIds(ws, characterIds) {
+    const ctx = this.getContext(ws);
+    if (!ctx) return;
+    const { room, player } = ctx;
+    if (room.phase !== 'playing') return;
+    if (!Array.isArray(characterIds)) return;
+
+    const activeSet = new Set(room.activeCharacterIds);
+    const nextSet = new Set();
+    for (const id of characterIds) {
+      if (typeof id === 'string' && activeSet.has(id)) {
+        nextSet.add(id);
+      }
+    }
+
+    player.eliminatedIds = nextSet;
+    this.touch(room);
+    this.broadcastState(room);
+  }
+
   resetEliminations(ws) {
     const ctx = this.getContext(ws);
     if (!ctx) return;
@@ -541,8 +625,8 @@ export class RoomManager {
     const opponent = room.players.find((p) => p.id !== player.id);
     if (!opponent) return;
 
+    room.turnsCompleted += 1;
     room.turnPlayerId = opponent.id;
-    room.turnNumber += 1;
     this.touch(room);
     this.broadcastState(room);
   }
@@ -553,11 +637,11 @@ export class RoomManager {
     const { room, player } = ctx;
     if (room.phase !== 'playing') return;
 
-    // Rule #6: forbid guessing during turn 1
-    if (room.turnNumber < 2) {
+    const currentTurn = this.computeTurnNumber(room);
+    if (currentTurn < 2) {
       this.send(ws, {
         type: 'error',
-        message: 'Impossible de proposer une réponse finale au tour 1. La proposition se débloque au tour 2.',
+        message: 'Impossible de deviner pendant le Tour 1. Les deux joueurs doivent finir leur premier tour !',
       });
       return;
     }
@@ -576,12 +660,12 @@ export class RoomManager {
 
     const correct = characterId === opponent.secretCharacterId;
 
-    // Rule #7: Until-found mode keeps playing on wrong guess
     if (!correct && room.options.guessMode === 'until_found') {
       player.eliminatedIds.add(characterId);
       player.failedGuesses += 1;
+      room.turnsCompleted += 1;
       room.turnPlayerId = opponent.id;
-      room.turnNumber += 1;
+      const nextTurn = this.computeTurnNumber(room);
       room.lastWrongGuess = {
         id: crypto.randomUUID(),
         guesserId: player.id,
@@ -592,14 +676,13 @@ export class RoomManager {
       };
       this.addSystemMessage(
         room,
-        `${player.name} a tenté ${guessedName} — Raté ! (Essais ratés : ${player.failedGuesses}). Tour ${room.turnNumber} : ${opponent.name}.`
+        `${player.name} a tenté ${guessedName} — Raté ! (Essais ratés : ${player.failedGuesses}). Tour ${nextTurn} : ${opponent.name}.`
       );
       this.touch(room);
       this.broadcastState(room);
       return;
     }
 
-    // Sudden death OR correct guess -> finish game
     if (!correct) {
       player.failedGuesses += 1;
     }
@@ -683,8 +766,9 @@ export class RoomManager {
     room.phase = 'lobby';
     room.activeCharacterIds = [];
     room.turnPlayerId = null;
-    room.turnNumber = 0;
+    room.turnsCompleted = 0;
     room.lastWrongGuess = null;
+    room.rulesChangedAlert = null;
     room.result = null;
     for (const p of room.players) {
       p.ready = false;
@@ -726,7 +810,8 @@ export class RoomManager {
         this.updateName(ws, msg.name);
         break;
       case 'update_options':
-        this.updateOptions(ws, msg.options);
+      case 'update_settings':
+        this.updateOptions(ws, msg.options || msg.settings);
         break;
       case 'toggle_ready':
         this.toggleReady(ws);
@@ -739,6 +824,9 @@ export class RoomManager {
         break;
       case 'toggle_card':
         this.toggleCard(ws, msg.characterId);
+        break;
+      case 'set_eliminated_ids':
+        this.setEliminatedIds(ws, msg.characterIds);
         break;
       case 'reset_eliminations':
         this.resetEliminations(ws);

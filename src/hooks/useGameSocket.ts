@@ -181,6 +181,10 @@ export function useGameSocket() {
     (characterId: string) => sendRaw({ type: 'toggle_card', characterId }),
     [sendRaw]
   );
+  const setEliminatedIds = useCallback(
+    (characterIds: string[]) => sendRaw({ type: 'set_eliminated_ids', characterIds }),
+    [sendRaw]
+  );
   const resetEliminations = useCallback(
     () => sendRaw({ type: 'reset_eliminations' }),
     [sendRaw]
@@ -209,6 +213,7 @@ export function useGameSocket() {
     startGame,
     pickSecret,
     toggleCard,
+    setEliminatedIds,
     resetEliminations,
     endTurn,
     makeGuess,

@@ -88,18 +88,18 @@ export const GuessModal: React.FC<GuessModalProps> = ({
               <Target size={20} />
             </div>
             <div>
-              <h2>PROPOSER UNE RÉPONSE FINALE</h2>
+              <h2>{isSuddenDeath ? 'Proposer une réponse finale' : 'Deviner le personnage'}</h2>
               <p>
                 Mode actif :{' '}
                 <strong>
-                  {isSuddenDeath ? 'Mort subite (défaite si faux)' : 'Jouer jusqu’à trouver'}
+                  {isSuddenDeath ? 'Mort subite (défaite si faux)' : 'Jusqu’à trouver'}
                 </strong>
               </p>
             </div>
           </div>
           <button
             type="button"
-            className="modal-close-inline is-dark"
+            className="btn-cartoon-close is-light-on-dark"
             onClick={onClose}
             aria-label="Fermer"
           >
@@ -177,28 +177,28 @@ export const GuessModal: React.FC<GuessModalProps> = ({
             {isSuddenDeath ? <AlertTriangle size={17} /> : <Info size={17} />}
             <span>
               {lockedTurn1 ? (
-                'La réponse finale est verrouillée au tour 1 — débloquée à partir du tour 2.'
+                'Verrouillé au Tour 1 — débloqué au Tour 2 quand les deux joueurs ont fini leur premier tour.'
               ) : isSuddenDeath ? (
                 selectedChar ? (
                   <>
-                    <strong>Mort subite :</strong> vous proposez <strong>{selectedChar.name}</strong>.
-                    En cas d’erreur, la défaite est immédiate !
+                    <strong>Mort subite :</strong> tu proposes <strong>{selectedChar.name}</strong>.
+                    En cas d’erreur, c’est perdu !
                   </>
                 ) : (
                   <>
-                    <strong>Mode Mort subite :</strong> une mauvaise réponse fait immédiatement
-                    perdre la partie et révèle les deux cartes.
+                    <strong>Mode Mort subite :</strong> une mauvaise réponse donne immédiatement la
+                    victoire à l’adversaire.
                   </>
                 )
               ) : selectedChar ? (
                 <>
-                  <strong>Jusqu’à trouver :</strong> si <strong>{selectedChar.name}</strong> est
-                  incorrect, la carte sera éliminée et le tour passera à l’adversaire.
+                  <strong>Jusqu’à trouver :</strong> si <strong>{selectedChar.name}</strong> n’est
+                  pas la bonne carte, elle sera éliminée et le tour passera à l’adversaire.
                 </>
               ) : (
                 <>
-                  <strong>Mode Jusqu’à trouver :</strong> en cas d’erreur, la carte tentée est
-                  éliminée automatiquement et le tour passe à l’adversaire.
+                  <strong>Mode Jusqu’à trouver :</strong> si tu te trompes, la carte est éliminée
+                  automatiquement et c’est au tour de l’adversaire.
                 </>
               )}
             </span>
@@ -209,14 +209,12 @@ export const GuessModal: React.FC<GuessModalProps> = ({
             </button>
             <button
               type="button"
-              className={`btn-skew ${isSuddenDeath ? 'btn-skew-danger' : 'btn-skew-yellow'}`}
+              className={`btn-game ${isSuddenDeath ? 'btn-game-danger' : 'btn-game-yellow'}`}
               disabled={!selectedChar || lockedTurn1}
               onClick={() => selectedChar && !lockedTurn1 && onConfirmGuess(selectedChar.id)}
             >
-              <span className="btn-skew-inner">
-                <Target size={16} />
-                CONFIRMER
-              </span>
+              <Target size={16} />
+              <span>{isSuddenDeath ? 'Valider ma réponse' : 'Deviner !'}</span>
             </button>
           </div>
         </div>

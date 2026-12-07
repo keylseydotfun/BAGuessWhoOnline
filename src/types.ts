@@ -58,6 +58,12 @@ export interface WrongGuessEvent {
   timestamp: number;
 }
 
+export interface RulesChangedAlert {
+  id: string;
+  message: string;
+  timestamp: number;
+}
+
 export interface ChatMessage {
   id: string;
   senderId: string;
@@ -111,8 +117,10 @@ export interface RoomState {
   activeCharacterIds: string[];
   activeCount: number;
   turnPlayerId: string | null;
+  turnsCompleted: number;
   turnNumber: number;
   lastWrongGuess: WrongGuessEvent | null;
+  rulesChangedAlert: RulesChangedAlert | null;
   chat: ChatMessage[];
   result: GameResult | null;
   me: MeState;

@@ -130,6 +130,7 @@ export const App: React.FC = () => {
           unreadChat={unreadChat}
           onPickSecret={socket.pickSecret}
           onToggleCard={socket.toggleCard}
+          onSetEliminatedIds={socket.setEliminatedIds}
           onResetEliminations={socket.resetEliminations}
           onEndTurn={socket.endTurn}
           onMakeGuess={socket.makeGuess}
