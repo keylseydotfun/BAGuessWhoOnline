@@ -1,19 +1,64 @@
-import type { Character } from '../types';
+import type { Character, Language, SchoolMeta } from '../types';
+import { getLangLocale } from '../i18n/translations';
 
-const MONTHS_FR: Record<string, string> = {
-  january: 'janvier',
-  february: 'février',
-  march: 'mars',
-  april: 'avril',
-  may: 'mai',
-  june: 'juin',
-  july: 'juillet',
-  august: 'août',
-  september: 'septembre',
-  october: 'octobre',
-  november: 'novembre',
-  december: 'décembre',
+const MONTHS_INDEX: Record<string, number> = {
+  january: 0,
+  february: 1,
+  march: 2,
+  april: 3,
+  may: 4,
+  june: 5,
+  july: 6,
+  august: 7,
+  september: 8,
+  october: 9,
+  november: 10,
+  december: 11,
 };
+
+export function getCharDisplayName(char: Character, lang: Language): string {
+  return lang === 'ja' ? char.display_name_jp || char.name : char.name;
+}
+
+export function getSchoolDisplayName(school: SchoolMeta, lang: Language): string {
+  return lang === 'ja' ? school.label_jp || school.label : school.label;
+}
+
+export function getClubDisplayName(char: Character, lang: Language): string | null {
+  return lang === 'ja' ? char.club_name_jp || char.club_name : char.club_name;
+}
+
+export function matchesCharSearch(
+  char: Character,
+  schoolLabelEn: string,
+  schoolLabelJp: string,
+  rawQuery: string
+): boolean {
+  const q = rawQuery
+    .trim()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  if (!q) return true;
+
+  const hay = [
+    char.name,
+    char.display_name_jp,
+    char.short_name,
+    char.school,
+    schoolLabelEn,
+    schoolLabelJp,
+    char.club_name || '',
+    char.club_name_jp || '',
+    char.affiliation,
+  ]
+    .join(' ')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+  return hay.includes(q);
+}
 
 export function parseAge(age: string | null): number | null {
   if (!age) return null;
@@ -38,28 +83,38 @@ export function parseIsoDate(iso: string | null): string | null {
   return trimmed;
 }
 
-export function formatAgeFr(raw: string | null): string {
+export function formatAgeLocalized(raw: string | null, lang: Language): string {
   if (!raw) return '—';
-  if (/^\d+$/.test(raw.trim())) return `${raw.trim()} ans`;
-  return raw;
-}
-
-export function formatBirthdayFr(raw: string | null): string {
-  if (!raw) return '—';
-  const m = raw.trim().match(/^([A-Za-z]+)\s+(\d{1,2})$/);
-  if (m) {
-    const monthFr = MONTHS_FR[m[1].toLowerCase()];
-    if (monthFr) return `${Number(m[2])} ${monthFr}`;
+  if (/^\d+$/.test(raw.trim())) {
+    return lang === 'ja' ? `${raw.trim()}歳` : `${raw.trim()} yrs`;
   }
   return raw;
 }
 
-export function formatDateFr(iso: string | null): string {
+export function formatBirthdayLocalized(raw: string | null, lang: Language): string {
+  if (!raw) return '—';
+  const m = raw.trim().match(/^([A-Za-z]+)\s+(\d{1,2})$/);
+  if (m) {
+    const monthIdx = MONTHS_INDEX[m[1].toLowerCase()];
+    const day = Number(m[2]);
+    if (monthIdx !== undefined && Number.isFinite(day)) {
+      const dt = new Date(Date.UTC(2024, monthIdx, day));
+      return dt.toLocaleDateString(getLangLocale(lang), {
+        month: lang === 'ja' ? 'numeric' : 'short',
+        day: 'numeric',
+        timeZone: 'UTC',
+      });
+    }
+  }
+  return raw;
+}
+
+export function formatDateLocalized(iso: string | null, lang: Language): string {
   const valid = parseIsoDate(iso);
   if (!valid) return '—';
   const [y, m, d] = valid.split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d));
-  return dt.toLocaleDateString('fr-FR', {
+  return dt.toLocaleDateString(getLangLocale(lang), {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
@@ -67,12 +122,12 @@ export function formatDateFr(iso: string | null): string {
   });
 }
 
-export function formatMonthFr(iso: string | null): string {
+export function formatMonthLocalized(iso: string | null, lang: Language): string {
   const valid = parseIsoDate(iso);
   if (!valid) return '—';
   const [y, m] = valid.split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, 1));
-  return dt.toLocaleDateString('fr-FR', {
+  return dt.toLocaleDateString(getLangLocale(lang), {
     month: 'short',
     year: 'numeric',
     timeZone: 'UTC',
@@ -96,11 +151,15 @@ export function getSchoolMatches(
 export function getClubMatches(
   activeChars: Character[],
   eliminatedSet: Set<string>,
-  clubName: string | null
+  clubName: string | null,
+  mode: 'same' | 'other' = 'same'
 ): string[] {
   if (!clubName) return [];
   return activeChars
-    .filter((c) => !eliminatedSet.has(c.id) && c.club_name === clubName)
+    .filter((c) => {
+      if (eliminatedSet.has(c.id)) return false;
+      return mode === 'same' ? c.club_name === clubName : c.club_name !== clubName;
+    })
     .map((c) => c.id);
 }
 
@@ -115,7 +174,7 @@ export function getAgeMatches(
     .filter((c) => {
       if (eliminatedSet.has(c.id)) return false;
       const val = parseAge(c.age);
-      if (val === null) return false; // Never touch characters with unknown/null age
+      if (val === null) return false;
       if (op === 'eq') return val === targetAge;
       if (op === 'lt') return val < targetAge;
       return val > targetAge;
@@ -134,7 +193,7 @@ export function getHeightMatches(
     .filter((c) => {
       if (eliminatedSet.has(c.id)) return false;
       const val = parseHeightCm(c.height);
-      if (val === null) return false; // Never touch characters with unknown/null height
+      if (val === null) return false;
       if (op === 'eq') return val === targetHeight;
       if (op === 'lt') return val < targetHeight;
       return val > targetHeight;
@@ -158,7 +217,7 @@ export function getDateMatches(
     .filter((c) => {
       if (eliminatedSet.has(c.id)) return false;
       const val = parseIsoDate(c[field]);
-      if (val === null) return false; // Never touch NPCs or unreleased characters with null date
+      if (val === null) return false;
       if (op === 'eq') return val === validTarget;
       if (op === 'same_month') return val.slice(0, 7) === targetMonth;
       if (op === 'same_year') return val.slice(0, 4) === targetYear;

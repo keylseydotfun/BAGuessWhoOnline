@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """
 Blue Archive Guess Who — Roster & Asset Collector
-Fetches playable students from SchaleDB (EN + JP fallback + localization),
+Fetches playable students from SchaleDB (EN + JP + localization),
 official JP/Global release dates & female NPCs from Blue Archive Wiki,
-optimizes standing sprites to WebP (skipping already cached local sprites
-unless --force is passed), computes framing parameters & overrides,
-prepares white academy logos, and writes data/roster.json.
+optimizes standing sprites to WebP (reusing cached local sprites unless --force),
+generates 160x160 close-up WebP avatars in public/assets/avatars/,
+computes framing parameters & overrides, prepares white academy logos,
+and writes data/roster.json.
 """
 
 from __future__ import annotations
@@ -27,24 +28,27 @@ from PIL import Image
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT_DIR / "data"
 SPRITES_DIR = ROOT_DIR / "public" / "assets" / "sprites"
+AVATARS_DIR = ROOT_DIR / "public" / "assets" / "avatars"
 LOGOS_DIR = ROOT_DIR / "public" / "assets" / "logos"
 ROSTER_PATH = DATA_DIR / "roster.json"
 
 SCHALEDB_EN_URL = "https://schaledb.com/data/en/students.min.json"
 SCHALEDB_JP_URL = "https://schaledb.com/data/jp/students.min.json"
-SCHALEDB_LOC_URL = "https://schaledb.com/data/en/localization.min.json"
+SCHALEDB_LOC_EN_URL = "https://schaledb.com/data/en/localization.min.json"
+SCHALEDB_LOC_JP_URL = "https://schaledb.com/data/jp/localization.min.json"
 SCHALEDB_PORTRAIT_URL = "https://schaledb.com/images/student/portrait/{id}.webp"
+SCHALEDB_ICON_URL = "https://schaledb.com/images/student/icon/{id}.webp"
 SCHALEDB_LOGO_URL = "https://schaledb.com/images/schoolicon/{school}.png"
 WIKI_API_URL = "https://bluearchive.wiki/w/api.php"
 
-USER_AGENT = "BAGuessWhoOnline/2.0 (local roster asset collector)"
+USER_AGENT = "BAGuessWhoOnline/3.0 (local roster asset collector)"
 
 MAX_SPRITE_HEIGHT = 650
 ALPHA_THRESHOLD = 15
 WEBP_QUALITY = 82
 MIN_NPC_SPRITE_HEIGHT = 600
+AVATAR_SIZE = 160
 
-# Canonical school ordering: main academies -> minor academies -> collabs -> NPC
 SCHOOL_ORDER = [
     "Abydos",
     "Gehenna",
@@ -87,6 +91,27 @@ SCHOOL_DISPLAY_NAMES = {
     "NPC": "NPC",
 }
 
+SCHOOL_DISPLAY_NAMES_JP = {
+    "Abydos": "アビドス",
+    "Gehenna": "ゲヘナ",
+    "Trinity": "トリニティ",
+    "Millennium": "ミレニアム",
+    "Hyakkiyako": "百鬼夜行",
+    "Shanhaijing": "山海経",
+    "RedWinter": "レッドウィンター",
+    "Valkyrie": "ヴァルキューレ",
+    "Arius": "アリウス",
+    "SRT": "SRT",
+    "Highlander": "ハイランダー",
+    "WildHunt": "ワイルドハント",
+    "Odyssey": "オデュッセイア",
+    "Kronos": "クロノス",
+    "Tokiwadai": "常盤台中学",
+    "Sakugawa": "柵川中学",
+    "ETC": "コラボ",
+    "NPC": "NPC",
+}
+
 WIKI_SCHOOL_MAP = {
     "trinity": "Trinity",
     "trinity general school": "Trinity",
@@ -120,10 +145,38 @@ WIKI_SCHOOL_MAP = {
     "kronos school of journalism": "Kronos",
 }
 
+NPC_AFFILIATION_JP = {
+    "General Student Council": "連邦生徒会",
+    "Seven Prisoners": "七囚人",
+    "Decagrammaton": "デカグラマトン",
+    "Gematria": "ゲマトリア",
+    "FOX Squad": "FOX小隊",
+    "Schale": "シャーレ",
+    "Kronos Press Bureau": "クロノス報道部",
+    "Abydos Student Council": "アビドス生徒会",
+    "Hyakkaryouran": "百花繚乱紛争調停委員会",
+    "Nature's Beauty": "花鳥風月部",
+    "Angel 24": "エンジェル24",
+    "Highlander Supervisory Office": "ハイランダー中央管制センター",
+    "Corrections Bureau": "公安局",
+    "Prefectural Council": "監督委員会",
+    "Genryumon": "玄龍門",
+    "Peep Syndicate": "ピープ・シンジケート",
+    "Gehenna Heritage League": "ゲヘナ遺産保護連盟",
+    "Pseudoscience Club": "疑似科学部",
+    "Mouryo": "魍魎百夜",
+    "Peking Opera Club": "京劇部",
+    "Nicomedia Troop": "ニコメディア部隊",
+    "Assembly of Arts": "芸術評議会",
+    "Diving Club": "ダイビング部",
+    "Cruise Operations Club": "クルーズ運営部",
+    "Island": "アイランド",
+    "Sick Bay": "医務室",
+    "Trident": "トライデント",
+}
+
 COLLAB_SCHOOLS = {"Tokiwadai", "Sakugawa", "ETC"}
 
-# Explicit framing overrides (focal_x / focal_y in %, scale multiplier) for wide,
-# winged, prop-heavy, or asymmetric sprites so face & body stay dead-center in 7:10 cards.
 FRAMING_OVERRIDES: dict[str, dict[str, float]] = {
     "Asakusa Natsuki": {"focal_x": 26.5, "focal_y": 54.0, "scale": 1.45},
     "Beatrice": {"focal_x": 41.0, "focal_y": 18.0, "scale": 1.12},
@@ -151,20 +204,25 @@ FRAMING_OVERRIDES: dict[str, dict[str, float]] = {
     "Kurosaki Koyuki": {"focal_x": 56.0, "focal_y": 24.0, "scale": 1.02},
 }
 
+EXCLUDED_SPECIAL_NPCS = {
+    "ultimate overgod": "Non-canon / April Fools character (Saiba Ao)",
+    "saiba ao": "Non-canon / April Fools character (Saiba Ao)",
+}
+
 MALE_OR_NON_FEMALE_NPCS = {
-    "black suit": "PNJ masculin / entité Gematria",
-    "maestro": "PNJ masculin / entité Gematria",
-    "golconde": "PNJ masculin / entité Gematria",
-    "golconde & decalcomanie": "PNJ masculin / entité Gematria",
-    "decalcomanie": "PNJ masculin / entité Gematria",
-    "francis": "PNJ masculin / entité Gematria",
-    "underground dweller": "PNJ masculin / entité Gematria",
-    "phrenapates": "PNJ masculin (Sensei alternatif)",
-    "sensei": "PNJ masculin / protagoniste",
-    "shiba seki master": "PNJ masculin (animal/adulte)",
-    "kaiser pmc director": "PNJ masculin / robot Kaiser",
-    "kaiser corporation president": "PNJ masculin / robot Kaiser",
-    "kaiser general": "PNJ masculin / robot Kaiser",
+    "black suit": "Male / Gematria entity",
+    "maestro": "Male / Gematria entity",
+    "golconde": "Male / Gematria entity",
+    "golconde & decalcomanie": "Male / Gematria entity",
+    "decalcomanie": "Male / Gematria entity",
+    "francis": "Male / Gematria entity",
+    "underground dweller": "Male / Gematria entity",
+    "phrenapates": "Male NPC (alternate Sensei)",
+    "sensei": "Male protagonist",
+    "shiba seki master": "Male NPC",
+    "kaiser pmc director": "Male / Kaiser robot",
+    "kaiser corporation president": "Male / Kaiser robot",
+    "kaiser general": "Male / Kaiser robot",
 }
 
 VEHICLE_OR_MOB_KEYWORDS = [
@@ -232,7 +290,6 @@ def normalize_age(val: str | None) -> str | None:
     s = clean_optional_field(val)
     if not s:
         return None
-    # e.g. "16 years old" -> "16"
     m = re.match(r"^(\d+)(?:\s*(?:years?\s*old|ans?))?$", s, re.I)
     if m:
         return m.group(1)
@@ -255,7 +312,6 @@ def normalize_birthday(val: str | None) -> str | None:
     s = clean_optional_field(val)
     if not s:
         return None
-    # Strip English ordinal suffixes: "March 12th" -> "March 12"
     s = re.sub(r"(\d+)(?:st|nd|rd|th)\b", r"\1", s)
     return s
 
@@ -319,8 +375,43 @@ def process_and_save_sprite(raw_bytes: bytes, dest_path: Path) -> tuple[int, int
     return w, h, aspect_ratio, focal_x_pct
 
 
+def save_square_avatar_from_image(
+    im: Image.Image, dest_path: Path, bias_y: float = 0.5
+) -> None:
+    im = im.convert("RGBA")
+    w, h = im.size
+    side = min(w, h)
+    left = max(0, (w - side) // 2)
+    top = max(0, min(h - side, int((h - side) * bias_y)))
+    crop = im.crop((left, top, left + side, top + side))
+    resized = crop.resize((AVATAR_SIZE, AVATAR_SIZE), Image.Resampling.LANCZOS)
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    resized.save(dest_path, format="WEBP", quality=WEBP_QUALITY, method=6)
+
+
+def generate_avatar_from_sprite(
+    sprite_path: Path, dest_path: Path, focal_x_pct: float, focal_y_pct: float
+) -> None:
+    im = Image.open(sprite_path).convert("RGBA")
+    w, h = im.size
+    side = max(110, min(w, h, int(h * 0.28)))
+    cx = int((focal_x_pct / 100.0) * w)
+    # Focus near the top head/face area
+    cy = int(min(h * 0.22, max(side * 0.45, (focal_y_pct / 100.0) * h * 0.55)))
+
+    left = max(0, min(w - side, cx - side // 2))
+    top = max(0, min(h - side, cy - side // 2))
+    crop = im.crop((left, top, left + side, top + side))
+
+    bg = Image.new("RGBA", (AVATAR_SIZE, AVATAR_SIZE), (226, 240, 255, 255))
+    fg = crop.resize((AVATAR_SIZE, AVATAR_SIZE), Image.Resampling.LANCZOS)
+    bg.alpha_composite(fg)
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    bg.save(dest_path, format="WEBP", quality=WEBP_QUALITY, method=6)
+
+
 def fetch_wiki_release_dates(session: requests.Session) -> dict[int, tuple[str | None, str | None]]:
-    print("-> Récupération des dates de sortie JP/Globale via Blue Archive Wiki...")
+    print("-> Fetching JP/Global release dates from Blue Archive Wiki...")
     dates_by_id: dict[int, tuple[str | None, str | None]] = {}
     try:
         query = "bucket('characters').select('id','wikiname','release_date','release_date_gl').limit(500).run()"
@@ -338,18 +429,20 @@ def fetch_wiki_release_dates(session: requests.Session) -> dict[int, tuple[str |
             jp = clean_optional_field(str(row.get("release_date") or ""))
             gl = clean_optional_field(str(row.get("release_date_gl") or ""))
             dates_by_id[int(sid)] = (jp, gl)
-        print(f"   {len(dates_by_id)} fiches de dates récupérées depuis le wiki.")
+        print(f"   Retrieved {len(dates_by_id)} release date records from wiki.")
     except Exception as exc:
-        print(f"   [WARN] Impossible de récupérer les dates via bucket API ({exc}).")
+        print(f"   [WARN] Could not fetch dates via bucket API ({exc}).")
     return dates_by_id
 
 
 def fetch_playable_students(
     session: requests.Session,
-    club_loc: dict[str, str],
+    club_loc_en: dict[str, str],
+    school_loc_jp: dict[str, str],
+    club_loc_jp: dict[str, str],
     release_dates: dict[int, tuple[str | None, str | None]],
 ) -> tuple[list[dict[str, Any]], set[str]]:
-    print("-> Téléchargement des données SchaleDB (EN + JP)...")
+    print("-> Downloading SchaleDB student data (EN + JP)...")
     r_en = session.get(SCHALEDB_EN_URL, timeout=30)
     r_en.raise_for_status()
     en_data = r_en.json()
@@ -395,12 +488,26 @@ def fetch_playable_students(
             display_name = raw_name.replace("*", " ")
             short_name = display_name
 
+        # Japanese name from jp_data
+        jp_entry = jp_data.get(str(sid), s)
+        jp_raw_name = (jp_entry.get("Name") or "").strip()
+        jp_family = (jp_entry.get("FamilyName") or "").strip()
+        jp_personal = (jp_entry.get("PersonalName") or "").strip()
+        if raw_name == "Shiroko*Terror":
+            display_name_jp = jp_raw_name or "シロコ＊テラー"
+        elif jp_family and jp_personal:
+            display_name_jp = f"{jp_family} {jp_personal}"
+        else:
+            display_name_jp = jp_raw_name or display_name
+
         is_collab = school in COLLAB_SCHOOLS or "hatsune miku" in display_name.lower()
         source = "global" if gl_released else "jp"
 
         raw_club = (s.get("Club") or "").strip()
-        localized_club = club_loc.get(raw_club, raw_club)
-        club_name = clean_optional_field(localized_club)
+        club_name = clean_optional_field(club_loc_en.get(raw_club, raw_club))
+        club_name_jp = clean_optional_field(club_loc_jp.get(raw_club)) or club_name
+
+        school_jp = school_loc_jp.get(school, SCHOOL_DISPLAY_NAMES_JP.get(school, school))
 
         sid_int = int(sid)
         rd_jp, rd_gl = release_dates.get(sid_int, (None, None))
@@ -417,11 +524,14 @@ def fetch_playable_students(
                 "id": f"student_{sid}",
                 "schaledb_id": sid_int,
                 "name": display_name,
+                "display_name_jp": display_name_jp,
                 "short_name": short_name,
                 "family_name": family_name,
                 "school": school,
+                "school_jp": school_jp,
                 "affiliation": club_name or "",
                 "club_name": club_name,
+                "club_name_jp": club_name_jp,
                 "age": normalize_age(s.get("CharacterAge")),
                 "height": normalize_height(s.get("CharHeightMetric")),
                 "birthday": normalize_birthday(s.get("Birthday")),
@@ -431,18 +541,19 @@ def fetch_playable_students(
                 "is_npc": False,
                 "is_collab": is_collab,
                 "sprite_url": SCHALEDB_PORTRAIT_URL.format(id=sid),
+                "avatar_url": SCHALEDB_ICON_URL.format(id=sid),
                 "slug": f"s_{sid}_{slugify(display_name)}",
             }
         )
 
-    print(f"   {len(selected)} élèves jouables uniques retenues (EN+JP).")
+    print(f"   Retained {len(selected)} unique playable students (EN+JP).")
     return selected, playable_names_lower
 
 
 def fetch_wiki_npcs(
     session: requests.Session, playable_names_lower: set[str]
 ) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
-    print("-> Interrogation de Blue Archive Wiki (Category:NPC)...")
+    print("-> Querying Blue Archive Wiki (Category:NPC)...")
     titles: list[str] = []
     cmcontinue = None
     while True:
@@ -466,7 +577,7 @@ def fetch_wiki_npcs(
             break
 
     titles.sort()
-    print(f"   {len(titles)} pages trouvées dans Category:NPC.")
+    print(f"   Found {len(titles)} pages in Category:NPC.")
 
     pages_data: dict[str, dict[str, Any]] = {}
     for i in range(0, len(titles), 25):
@@ -497,6 +608,10 @@ def fetch_wiki_npcs(
         cats = {c["title"].replace("Category:", "") for c in p.get("categories", [])}
         tl = title.lower().strip()
 
+        if tl in EXCLUDED_SPECIAL_NPCS:
+            excluded.append((title, EXCLUDED_SPECIAL_NPCS[tl]))
+            continue
+
         top_wt = wt[:600]
         is_unused_page = (
             bool(re.search(r"\{\{\s*Unused\s+(?:content|students)", top_wt, re.I))
@@ -506,7 +621,7 @@ def fetch_wiki_npcs(
             or tl.startswith("unknown student")
         )
         if is_unused_page:
-            excluded.append((title, "Contenu inutilisé / leak"))
+            excluded.append((title, "Unused / leaked content"))
             continue
 
         if "(" in title and ")" in title:
@@ -514,15 +629,15 @@ def fetch_wiki_npcs(
             if base in playable_names_lower or any(
                 k in tl for k in ("casual", "nurse", "swimsuit", "dress", "bunny", "track", "new year", "maid")
             ):
-                excluded.append((title, "Tenue alternative d'une élève déjà jouable"))
+                excluded.append((title, "Alt outfit of playable student"))
                 continue
 
         if tl in playable_names_lower:
-            excluded.append((title, "Déjà présente dans les élèves jouables"))
+            excluded.append((title, "Already in playable students"))
             continue
 
         if any(kw in tl for kw in VEHICLE_OR_MOB_KEYWORDS):
-            excluded.append((title, "Ennemi / véhicule / mob anonyme"))
+            excluded.append((title, "Enemy / vehicle / anonymous mob"))
             continue
 
         if tl in MALE_OR_NON_FEMALE_NPCS:
@@ -530,11 +645,11 @@ def fetch_wiki_npcs(
             continue
 
         if "Members of Gematria" in cats and tl != "beatrice":
-            excluded.append((title, "PNJ masculin / entité Gematria"))
+            excluded.append((title, "Male / Gematria entity"))
             continue
 
         if "kaiser" in tl or "Members of Kaiser" in cats:
-            excluded.append((title, "PNJ masculin / entité Kaiser PMC"))
+            excluded.append((title, "Male / Kaiser PMC entity"))
             continue
 
         def get_field(field_name: str) -> str:
@@ -543,6 +658,8 @@ def fetch_wiki_npcs(
 
         personal_en = get_field("PersonalNameEn")
         family_en = get_field("FamilyNameEn")
+        personal_jp = get_field("PersonalNameJp")
+        family_jp = get_field("FamilyNameJp")
         raw_school = get_field("School")
         raw_affiliation = get_field("Affiliation")
         raw_club = get_field("Club")
@@ -567,6 +684,17 @@ def fetch_wiki_npcs(
             display_name = title
             short_name = title
 
+        if family_jp and personal_jp:
+            display_name_jp = (
+                personal_jp if family_jp == personal_jp else f"{family_jp} {personal_jp}"
+            )
+        elif personal_jp:
+            display_name_jp = personal_jp
+        elif family_jp:
+            display_name_jp = family_jp
+        else:
+            display_name_jp = display_name
+
         school_key = WIKI_SCHOOL_MAP.get(raw_school.lower().strip(), "")
         affiliation = raw_club or raw_affiliation
         if not school_key:
@@ -575,16 +703,21 @@ def fetch_wiki_npcs(
                 affiliation = raw_school
 
         club_name = clean_optional_field(affiliation)
+        club_name_jp = NPC_AFFILIATION_JP.get(club_name, club_name) if club_name else None
+        school_jp = SCHOOL_DISPLAY_NAMES_JP.get(school_key, school_key)
 
         candidates.append(
             {
                 "wiki_title": title,
                 "name": display_name,
+                "display_name_jp": display_name_jp,
                 "short_name": short_name,
                 "family_name": family_en,
                 "school": school_key,
+                "school_jp": school_jp,
                 "affiliation": club_name or "",
                 "club_name": club_name,
+                "club_name_jp": club_name_jp,
                 "age": normalize_age(raw_age),
                 "height": normalize_height(raw_height),
                 "birthday": normalize_birthday(raw_birthday),
@@ -596,6 +729,8 @@ def fetch_wiki_npcs(
         t = c["wiki_title"]
         file_queries.append(f"File:{t}_00.png")
         file_queries.append(f"File:{t}_full.png")
+        file_queries.append(f"File:Portrait_{t}.png")
+        file_queries.append(f"File:{t}_Icon.png")
 
     file_info: dict[str, dict[str, Any]] = {}
     for i in range(0, len(file_queries), 40):
@@ -621,18 +756,24 @@ def fetch_wiki_npcs(
     for c in candidates:
         t = c["wiki_title"]
         chosen_ii = None
-        chosen_file = None
         for suffix in ("_00.png", "_full.png"):
             key = f"File:{t}{suffix}".replace(" ", "_")
             ii = file_info.get(key)
             if ii and ii.get("height", 0) >= MIN_NPC_SPRITE_HEIGHT:
                 chosen_ii = ii
-                chosen_file = key
                 break
 
         if not chosen_ii:
-            excluded.append((t, f"Aucun sprite en pied haute résolution (_00.png / _full.png >= {MIN_NPC_SPRITE_HEIGHT}px)"))
+            excluded.append((t, f"No high-res full-body sprite (>= {MIN_NPC_SPRITE_HEIGHT}px)"))
             continue
+
+        # Optional close-up wiki portrait/icon
+        avatar_url = None
+        for av_key in (f"File:Portrait_{t}.png", f"File:{t}_Icon.png"):
+            av_ii = file_info.get(av_key.replace(" ", "_"))
+            if av_ii and av_ii.get("url"):
+                avatar_url = av_ii["url"]
+                break
 
         slug = f"npc_{slugify(t)}"
         retained_npcs.append(
@@ -640,11 +781,14 @@ def fetch_wiki_npcs(
                 "id": slug,
                 "wiki_title": t,
                 "name": c["name"],
+                "display_name_jp": c["display_name_jp"],
                 "short_name": c["short_name"],
                 "family_name": c["family_name"],
                 "school": c["school"],
+                "school_jp": c["school_jp"],
                 "affiliation": c["affiliation"],
                 "club_name": c["club_name"],
+                "club_name_jp": c["club_name_jp"],
                 "age": c["age"],
                 "height": c["height"],
                 "birthday": c["birthday"],
@@ -654,8 +798,7 @@ def fetch_wiki_npcs(
                 "is_npc": True,
                 "is_collab": False,
                 "sprite_url": chosen_ii["url"],
-                "orig_size": f"{chosen_ii['width']}x{chosen_ii['height']}",
-                "source_file": chosen_file,
+                "avatar_url": avatar_url,
                 "slug": slug,
             }
         )
@@ -663,19 +806,27 @@ def fetch_wiki_npcs(
     return retained_npcs, excluded
 
 
-def prepare_all_sprites(
+def prepare_all_assets(
     session: requests.Session, items: list[dict[str, Any]], force_download: bool = False
 ) -> list[dict[str, Any]]:
     SPRITES_DIR.mkdir(parents=True, exist_ok=True)
-    cached_count = 0
-    downloaded_count = 0
+    AVATARS_DIR.mkdir(parents=True, exist_ok=True)
 
-    def worker(item: dict[str, Any]) -> tuple[dict[str, Any], bool]:
-        dest = SPRITES_DIR / f"{item['slug']}.webp"
-        was_cached = False
-        if dest.is_file() and not force_download:
-            w, h, ar, fx_pct = analyze_existing_sprite(dest)
-            was_cached = True
+    # Remove excluded Saiba Ao assets if left on disk
+    for obsolete in (
+        SPRITES_DIR / "npc_ultimate_overgod.webp",
+        AVATARS_DIR / "npc_ultimate_overgod.webp",
+    ):
+        if obsolete.is_file():
+            obsolete.unlink()
+            print(f"-> Removed obsolete asset: {obsolete.relative_to(ROOT_DIR)}")
+
+    def worker(item: dict[str, Any]) -> tuple[dict[str, Any], bool, bool]:
+        sprite_dest = SPRITES_DIR / f"{item['slug']}.webp"
+        sprite_cached = False
+        if sprite_dest.is_file() and not force_download:
+            w, h, ar, fx_pct = analyze_existing_sprite(sprite_dest)
+            sprite_cached = True
         else:
             url = item["sprite_url"]
             last_err: Exception | None = None
@@ -688,17 +839,16 @@ def prepare_all_sprites(
                     resp.raise_for_status()
                     ct = resp.headers.get("content-type", "")
                     if "image/" not in ct and not resp.content[:4] in (b"\x89PNG", b"RIFF"):
-                        raise ValueError(f"Contenu non-image ({ct}) pour {url}")
-                    w, h, ar, fx_pct = process_and_save_sprite(resp.content, dest)
+                        raise ValueError(f"Non-image response ({ct}) for {url}")
+                    w, h, ar, fx_pct = process_and_save_sprite(resp.content, sprite_dest)
                     last_err = None
                     break
                 except Exception as exc:
                     last_err = exc
                     time.sleep(0.8 * (attempt + 1))
             if last_err is not None:
-                raise RuntimeError(f"Échec téléchargement {item['name']} ({url}): {last_err}")
+                raise RuntimeError(f"Failed sprite {item['name']} ({url}): {last_err}")
 
-        # Apply FRAMING_OVERRIDES if defined for this character
         override = FRAMING_OVERRIDES.get(item["name"])
         if override:
             focal_x_pct = override["focal_x"]
@@ -709,14 +859,39 @@ def prepare_all_sprites(
             focal_y_pct = 24.0
             scale = 1.0
 
+        # Generate / fetch 160x160 close-up WebP avatar
+        avatar_dest = AVATARS_DIR / f"{item['slug']}.webp"
+        avatar_cached = False
+        if avatar_dest.is_file() and not force_download:
+            avatar_cached = True
+        else:
+            avatar_downloaded = False
+            av_url = item.get("avatar_url")
+            if av_url:
+                for attempt in range(2):
+                    try:
+                        av_resp = session.get(av_url, timeout=20)
+                        if av_resp.status_code == 200 and "image/" in av_resp.headers.get("content-type", ""):
+                            im_av = Image.open(BytesIO(av_resp.content))
+                            save_square_avatar_from_image(im_av, avatar_dest, bias_y=0.25)
+                            avatar_downloaded = True
+                            break
+                    except Exception:
+                        time.sleep(0.4)
+            if not avatar_downloaded:
+                generate_avatar_from_sprite(sprite_dest, avatar_dest, focal_x_pct, focal_y_pct)
+
         result = {
             "id": item["id"],
             "name": item["name"],
+            "display_name_jp": item["display_name_jp"],
             "short_name": item["short_name"],
             "family_name": item.get("family_name", ""),
             "school": item["school"],
+            "school_jp": item["school_jp"],
             "affiliation": item.get("affiliation", ""),
             "club_name": item.get("club_name"),
+            "club_name_jp": item.get("club_name_jp"),
             "age": item.get("age"),
             "height": item.get("height"),
             "birthday": item.get("birthday"),
@@ -727,6 +902,7 @@ def prepare_all_sprites(
             "is_collab": item["is_collab"],
             "enabled": True,
             "sprite": f"assets/sprites/{item['slug']}.webp",
+            "avatar": f"assets/avatars/{item['slug']}.webp",
             "sprite_width": w,
             "sprite_height": h,
             "aspect_ratio": ar,
@@ -734,30 +910,31 @@ def prepare_all_sprites(
             "focal_y": round(focal_y_pct, 2),
             "scale": round(scale, 3),
         }
-        if "wiki_title" in item:
-            result["_wiki_title"] = item["wiki_title"]
-            result["_orig_size"] = item.get("orig_size", "")
-        return result, was_cached
+        return result, sprite_cached, avatar_cached
 
-    print(f"-> Traitement de {len(items)} sprites (cache local réutilisé si présent)...")
+    print(f"-> Processing sprites & avatars for {len(items)} characters...")
     results: list[dict[str, Any]] = []
     errors: list[str] = []
+    sp_cached = av_cached = 0
     with concurrent.futures.ThreadPoolExecutor(max_workers=10) as ex:
         futs = [ex.submit(worker, it) for it in items]
         for fut in concurrent.futures.as_completed(futs):
             try:
-                res, was_cached = fut.result()
+                res, sc, ac = fut.result()
                 results.append(res)
-                if was_cached:
-                    cached_count += 1
-                else:
-                    downloaded_count += 1
+                if sc:
+                    sp_cached += 1
+                if ac:
+                    av_cached += 1
             except Exception as exc:
                 errors.append(str(exc))
 
-    print(f"   Sprites prêts : {cached_count} depuis le cache local, {downloaded_count} téléchargés.")
+    print(
+        f"   Sprites ready: {sp_cached} cached, {len(results) - sp_cached} downloaded. "
+        f"Avatars ready: {av_cached} cached, {len(results) - av_cached} generated."
+    )
     if errors:
-        print("ERREURS lors du traitement des sprites :")
+        print("ERRORS while processing assets:")
         for e in errors:
             print("  -", e)
         sys.exit(1)
@@ -797,7 +974,7 @@ def fetch_school_logos(
     session: requests.Session, schools_used: set[str], force_download: bool = False
 ) -> dict[str, str]:
     LOGOS_DIR.mkdir(parents=True, exist_ok=True)
-    print("-> Vérification / préparation des logos d'académies...")
+    print("-> Checking academy white logos...")
     logo_map: dict[str, str] = {}
 
     for school in sorted(schools_used):
@@ -853,30 +1030,38 @@ def fetch_school_logos(
                     logo_map["Schale"] = "assets/logos/Schale.png"
                     break
         except Exception as exc:
-            print(f"   [WARN] Logo Schale.png non téléchargé ({exc}).")
+            print(f"   [WARN] Could not download Schale.png ({exc}).")
 
-    print(f"   {len(logo_map)} logos prêts dans {LOGOS_DIR.relative_to(ROOT_DIR)}.")
+    print(f"   {len(logo_map)} logos ready in {LOGOS_DIR.relative_to(ROOT_DIR)}.")
     return logo_map
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Blue Archive Guess Who roster collector")
-    parser.add_argument("--force", action="store_true", help="Retélécharger tous les sprites et logos")
+    parser.add_argument("--force", action="store_true", help="Redownload all sprites, avatars and logos")
     args = parser.parse_args()
 
     session = create_session()
 
-    print("-> Chargement des localisations SchaleDB (noms de clubs)...")
-    loc_resp = session.get(SCHALEDB_LOC_URL, timeout=30)
-    loc_resp.raise_for_status()
-    club_loc: dict[str, str] = loc_resp.json().get("Club", {})
+    print("-> Loading SchaleDB EN & JP localization...")
+    loc_en = session.get(SCHALEDB_LOC_EN_URL, timeout=30)
+    loc_en.raise_for_status()
+    club_loc_en: dict[str, str] = loc_en.json().get("Club", {})
+
+    loc_jp = session.get(SCHALEDB_LOC_JP_URL, timeout=30)
+    loc_jp.raise_for_status()
+    loc_jp_json = loc_jp.json()
+    school_loc_jp: dict[str, str] = loc_jp_json.get("School", {})
+    club_loc_jp: dict[str, str] = loc_jp_json.get("Club", {})
 
     release_dates = fetch_wiki_release_dates(session)
-    playable, playable_names_lower = fetch_playable_students(session, club_loc, release_dates)
+    playable, playable_names_lower = fetch_playable_students(
+        session, club_loc_en, school_loc_jp, club_loc_jp, release_dates
+    )
     npcs, excluded_npcs = fetch_wiki_npcs(session, playable_names_lower)
 
     all_items = playable + npcs
-    processed = prepare_all_sprites(session, all_items, force_download=args.force)
+    processed = prepare_all_assets(session, all_items, force_download=args.force)
 
     order_index = {sc: idx for idx, sc in enumerate(SCHOOL_ORDER)}
     processed.sort(
@@ -889,13 +1074,9 @@ def main() -> None:
     schools_used = {c["school"] for c in processed}
     logo_map = fetch_school_logos(session, schools_used, force_download=args.force)
 
-    clean_characters: list[dict[str, Any]] = []
     counts_by_school: dict[str, int] = {}
     for c in processed:
-        c.pop("_wiki_title", None)
-        c.pop("_orig_size", None)
         counts_by_school[c["school"]] = counts_by_school.get(c["school"], 0) + 1
-        clean_characters.append(c)
 
     schools_meta = []
     for sc in SCHOOL_ORDER:
@@ -904,6 +1085,7 @@ def main() -> None:
                 {
                     "id": sc,
                     "label": SCHOOL_DISPLAY_NAMES.get(sc, sc),
+                    "label_jp": school_loc_jp.get(sc, SCHOOL_DISPLAY_NAMES_JP.get(sc, sc)),
                     "logo": logo_map.get(sc, "assets/logos/NPC.svg"),
                     "count": counts_by_school[sc],
                 }
@@ -912,10 +1094,10 @@ def main() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     roster_payload = {
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "total": len(clean_characters),
+        "total": len(processed),
         "schools": schools_meta,
         "schale_logo": logo_map.get("Schale", "assets/logos/NPC.svg"),
-        "characters": clean_characters,
+        "characters": processed,
     }
     ROSTER_PATH.write_text(
         json.dumps(roster_payload, ensure_ascii=False, indent=2) + "\n",
@@ -923,25 +1105,22 @@ def main() -> None:
     )
 
     missing_sprites = [
-        c["sprite"] for c in clean_characters if not (ROOT_DIR / "public" / c["sprite"]).is_file()
+        c["sprite"] for c in processed if not (ROOT_DIR / "public" / c["sprite"]).is_file()
     ]
-    with_jp_date = sum(1 for c in clean_characters if c["release_date_jp"])
-    with_gl_date = sum(1 for c in clean_characters if c["release_date_global"])
-    with_club = sum(1 for c in clean_characters if c["club_name"])
-    overrides_applied = sum(1 for c in clean_characters if c["name"] in FRAMING_OVERRIDES)
+    missing_avatars = [
+        c["avatar"] for c in processed if not (ROOT_DIR / "public" / c["avatar"]).is_file()
+    ]
 
     print("\n" + "=" * 72)
-    print("RAPPORT DE MISE À JOUR — BLUE ARCHIVE GUESS WHO")
+    print("ROSTER COLLECTION REPORT — BLUE ARCHIVE GUESS WHO")
     print("=" * 72)
-    print(f"Total personnages : {len(clean_characters)} (sprites manquants : {len(missing_sprites)})")
-    print(f"  - Clubs lisibles renseignés : {with_club}")
-    print(f"  - Dates de sortie JP        : {with_jp_date} / {len(playable)} jouables")
-    print(f"  - Dates de sortie Globale   : {with_gl_date}")
-    print(f"  - FRAMING_OVERRIDES appliqués : {overrides_applied}")
-    print(f"  - PNJ exclus : {len(excluded_npcs)}")
+    print(f"Total characters: {len(processed)}")
+    print(f"  - Missing sprites : {len(missing_sprites)}")
+    print(f"  - Missing avatars : {len(missing_avatars)}")
+    print(f"  - Excluded NPCs   : {len(excluded_npcs)}")
     print("=" * 72)
 
-    if missing_sprites:
+    if missing_sprites or missing_avatars:
         sys.exit(1)
 
 

@@ -1,7 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { X, Search, Target, AlertTriangle, Info } from 'lucide-react';
 import type { Character, GuessMode, SchoolMeta } from '../types';
+import { useLanguage } from '../i18n/LanguageContext';
 import { CharacterCard } from './CharacterCard';
+import {
+  getCharDisplayName,
+  getSchoolDisplayName,
+  matchesCharSearch,
+} from '../utils/autoEliminate';
 
 interface GuessModalProps {
   open: boolean;
@@ -12,6 +18,7 @@ interface GuessModalProps {
   schaleLogo: string;
   guessMode: GuessMode;
   turnNumber: number;
+  isMyTurn: boolean;
   onConfirmGuess: (characterId: string) => void;
   onClose: () => void;
 }
@@ -25,9 +32,11 @@ export const GuessModal: React.FC<GuessModalProps> = ({
   schaleLogo,
   guessMode,
   turnNumber,
+  isMyTurn,
   onConfirmGuess,
   onClose,
 }) => {
+  const { lang, t } = useLanguage();
   const [query, setQuery] = useState('');
   const [schoolFilter, setSchoolFilter] = useState('ALL');
   const [onlyRemaining, setOnlyRemaining] = useState(true);
@@ -48,26 +57,18 @@ export const GuessModal: React.FC<GuessModalProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
-  const filtered = useMemo(() => {
-    const q = query
-      .trim()
-      .normalize('NFKD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase();
+  const schoolMetaMap = useMemo(() => {
+    return new Map(schools.map((s) => [s.id, s]));
+  }, [schools]);
 
+  const filtered = useMemo(() => {
     return characters.filter((c) => {
       if (onlyRemaining && eliminatedIds.has(c.id)) return false;
       if (schoolFilter !== 'ALL' && c.school !== schoolFilter) return false;
-      if (q) {
-        const hay = `${c.name} ${c.short_name} ${c.school} ${c.club_name || ''} ${c.affiliation}`
-          .normalize('NFKD')
-          .replace(/[\u0300-\u036f]/g, '')
-          .toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
+      const sm = schoolMetaMap.get(c.school);
+      return matchesCharSearch(c, sm?.label || c.school, sm?.label_jp || c.school_jp, query);
     });
-  }, [characters, eliminatedIds, onlyRemaining, query, schoolFilter]);
+  }, [characters, eliminatedIds, onlyRemaining, query, schoolFilter, schoolMetaMap]);
 
   const selectedChar = useMemo(
     () => characters.find((c) => c.id === selectedId) || null,
@@ -78,6 +79,8 @@ export const GuessModal: React.FC<GuessModalProps> = ({
 
   const isSuddenDeath = guessMode === 'sudden_death';
   const lockedTurn1 = turnNumber < 2;
+  const blocked = lockedTurn1 || !isMyTurn;
+  const selectedName = selectedChar ? getCharDisplayName(selectedChar, lang) : '';
 
   return (
     <div className="modal-backdrop" onClick={onClose} role="dialog" aria-modal="true">
@@ -88,12 +91,13 @@ export const GuessModal: React.FC<GuessModalProps> = ({
               <Target size={20} />
             </div>
             <div>
-              <h2>{isSuddenDeath ? 'Proposer une réponse finale' : 'Deviner le personnage'}</h2>
+              <h2>
+                {isSuddenDeath ? t('guessModalTitleSudden') : t('guessModalTitleUntil')}
+              </h2>
               <p>
-                Mode actif :{' '}
-                <strong>
-                  {isSuddenDeath ? 'Mort subite (défaite si faux)' : 'Jusqu’à trouver'}
-                </strong>
+                {t('guessModalModeLabel', {
+                  mode: isSuddenDeath ? t('guessModeSudden') : t('guessModeUntil'),
+                })}
               </p>
             </div>
           </div>
@@ -101,7 +105,7 @@ export const GuessModal: React.FC<GuessModalProps> = ({
             type="button"
             className="btn-cartoon-close is-light-on-dark"
             onClick={onClose}
-            aria-label="Fermer"
+            aria-label={t('close')}
           >
             <X size={18} />
           </button>
@@ -112,7 +116,7 @@ export const GuessModal: React.FC<GuessModalProps> = ({
             <Search size={15} />
             <input
               type="text"
-              placeholder="Rechercher par nom, école ou club..."
+              placeholder={t('searchBoardPlaceholder')}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               autoFocus
@@ -124,10 +128,10 @@ export const GuessModal: React.FC<GuessModalProps> = ({
             value={schoolFilter}
             onChange={(e) => setSchoolFilter(e.target.value)}
           >
-            <option value="ALL">Toutes les écoles</option>
+            <option value="ALL">{t('allSchools')}</option>
             {schools.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.label}
+                {getSchoolDisplayName(s, lang)}
               </option>
             ))}
           </select>
@@ -138,21 +142,21 @@ export const GuessModal: React.FC<GuessModalProps> = ({
               checked={onlyRemaining}
               onChange={(e) => setOnlyRemaining(e.target.checked)}
             />
-            <span>Restantes uniquement</span>
+            <span>{t('remainingOnly')}</span>
           </label>
         </div>
 
         <div className="guess-modal-grid">
           {filtered.length === 0 ? (
             <div className="empty-state-small">
-              Aucun personnage ne correspond à ce filtre.
+              {t('noGuessMatch')}
               {onlyRemaining && (
                 <button
                   type="button"
                   className="btn-link"
                   onClick={() => setOnlyRemaining(false)}
                 >
-                  Afficher aussi les cartes éliminées
+                  {t('showEliminatedInGuess')}
                 </button>
               )}
             </div>
@@ -176,45 +180,31 @@ export const GuessModal: React.FC<GuessModalProps> = ({
           <div className={`guess-notice ${isSuddenDeath ? 'is-danger' : 'is-info'}`}>
             {isSuddenDeath ? <AlertTriangle size={17} /> : <Info size={17} />}
             <span>
-              {lockedTurn1 ? (
-                'Verrouillé au Tour 1 — débloqué au Tour 2 quand les deux joueurs ont fini leur premier tour.'
-              ) : isSuddenDeath ? (
-                selectedChar ? (
-                  <>
-                    <strong>Mort subite :</strong> tu proposes <strong>{selectedChar.name}</strong>.
-                    En cas d’erreur, c’est perdu !
-                  </>
-                ) : (
-                  <>
-                    <strong>Mode Mort subite :</strong> une mauvaise réponse donne immédiatement la
-                    victoire à l’adversaire.
-                  </>
-                )
-              ) : selectedChar ? (
-                <>
-                  <strong>Jusqu’à trouver :</strong> si <strong>{selectedChar.name}</strong> n’est
-                  pas la bonne carte, elle sera éliminée et le tour passera à l’adversaire.
-                </>
-              ) : (
-                <>
-                  <strong>Mode Jusqu’à trouver :</strong> si tu te trompes, la carte est éliminée
-                  automatiquement et c’est au tour de l’adversaire.
-                </>
-              )}
+              {lockedTurn1
+                ? t('guessNoticeTurn1')
+                : !isMyTurn
+                  ? t('guessNoticeNotTurn')
+                  : isSuddenDeath
+                    ? selectedChar
+                      ? t('guessNoticeSuddenSelected', { name: selectedName })
+                      : t('guessNoticeSuddenDefault')
+                    : selectedChar
+                      ? t('guessNoticeUntilSelected', { name: selectedName })
+                      : t('guessNoticeUntilDefault')}
             </span>
           </div>
           <div className="guess-footer-btns">
             <button type="button" className="btn btn-ghost" onClick={onClose}>
-              Annuler
+              {t('cancel')}
             </button>
             <button
               type="button"
               className={`btn-game ${isSuddenDeath ? 'btn-game-danger' : 'btn-game-yellow'}`}
-              disabled={!selectedChar || lockedTurn1}
-              onClick={() => selectedChar && !lockedTurn1 && onConfirmGuess(selectedChar.id)}
+              disabled={!selectedChar || blocked}
+              onClick={() => selectedChar && !blocked && onConfirmGuess(selectedChar.id)}
             >
               <Target size={16} />
-              <span>{isSuddenDeath ? 'Valider ma réponse' : 'Deviner !'}</span>
+              <span>{isSuddenDeath ? t('confirmSuddenBtn') : t('confirmUntilBtn')}</span>
             </button>
           </div>
         </div>

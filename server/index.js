@@ -13,16 +13,14 @@ const DIST_DIR = path.join(ROOT_DIR, 'dist');
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
 const PORT = Number(process.env.PORT) || 3005;
 
-// Preload roster on startup
 const initialRoster = loadRoster();
 console.log(
-  `[Roster] Chargé : ${initialRoster.characters.length} personnages (${initialRoster.schools.length} écoles).`
+  `[Roster] Loaded ${initialRoster.characters.length} characters (${initialRoster.schools.length} schools).`
 );
 
 const app = express();
 app.disable('x-powered-by');
 
-// API endpoints (also tolerate subpath prefixes if reverse proxy doesn't strip them)
 app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
@@ -36,7 +34,6 @@ app.get('/api/roster', (_req, res) => {
   res.json(getRoster());
 });
 
-// Static assets & production frontend build
 if (fs.existsSync(DIST_DIR)) {
   app.use(
     express.static(DIST_DIR, {
@@ -56,7 +53,6 @@ if (fs.existsSync(PUBLIC_DIR)) {
   app.use(express.static(PUBLIC_DIR, { maxAge: '7d' }));
 }
 
-// SPA fallback for production
 app.get('/{*splat}', (req, res, next) => {
   if (req.path.startsWith('/api/') || req.path.endsWith('/ws')) {
     return next();
@@ -65,7 +61,7 @@ app.get('/{*splat}', (req, res, next) => {
   if (fs.existsSync(indexHtml)) {
     return res.sendFile(indexHtml);
   }
-  return res.status(404).send('Build frontend introuvable. Lancez "npm run build".');
+  return res.status(404).send('Frontend build not found. Run "npm run build".');
 });
 
 const server = http.createServer(app);
@@ -98,7 +94,6 @@ wss.on('connection', (ws) => {
   });
 });
 
-// WebSocket keepalive heartbeat (prevents Nginx idle proxy timeouts)
 const heartbeat = setInterval(() => {
   for (const ws of wss.clients) {
     if (ws.isAlive === false) {
@@ -115,5 +110,5 @@ wss.on('close', () => {
 });
 
 server.listen(PORT, () => {
-  console.log(`[Server] Blue Archive Guess Who prêt sur http://localhost:${PORT}`);
+  console.log(`[Server] Blue Archive Guess Who listening on http://localhost:${PORT}`);
 });

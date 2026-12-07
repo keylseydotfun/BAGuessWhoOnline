@@ -19,20 +19,26 @@ import {
   PanelLeftOpen,
 } from 'lucide-react';
 import type { Character, RoomState, RosterData } from '../types';
+import { useLanguage } from '../i18n/LanguageContext';
 import { assetUrl } from '../utils/paths';
 import { getSchoolTheme } from '../utils/schoolThemes';
+import { resolveAvatarSrc } from '../utils/profile';
+import {
+  getCharDisplayName,
+  getSchoolDisplayName,
+  matchesCharSearch,
+} from '../utils/autoEliminate';
 import { CharacterCard } from './CharacterCard';
 import { CharacterDetailSidebar } from './CharacterDetailSidebar';
 import { GuessModal } from './GuessModal';
+import { LanguageSwitch } from './LanguageSwitch';
 
 interface GameBoardProps {
   roster: RosterData;
   roomState: RoomState;
   unreadChat: number;
   onPickSecret: (characterId: string) => void;
-  onToggleCard: (characterId: string) => void;
   onSetEliminatedIds: (characterIds: string[]) => void;
-  onResetEliminations: () => void;
   onEndTurn: () => void;
   onMakeGuess: (characterId: string) => void;
   onRequestRematch: () => void;
@@ -56,6 +62,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
   onLeaveRoom,
   onOpenChat,
 }) => {
+  const { lang, t } = useLanguage();
   const [searchQuery, setSearchQuery] = useState('');
   const [schoolFilter, setSchoolFilter] = useState('ALL');
   const [hideEliminated, setHideEliminated] = useState(false);
@@ -82,6 +89,8 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     roomCode,
   } = roomState;
 
+  const isMyTurn = turnPlayerId === me.id;
+
   useEffect(() => {
     if (phase === 'finished') {
       setResultDismissed(false);
@@ -92,8 +101,16 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     }
     if (phase !== 'playing') {
       setUndoStack([]);
+      setInspectedCharId(null);
     }
   }, [phase]);
+
+  // Rule #5: Auto-close GuessModal if turn changes away from player
+  useEffect(() => {
+    if (guessModalOpen && !isMyTurn) {
+      setGuessModalOpen(false);
+    }
+  }, [guessModalOpen, isMyTurn]);
 
   const schoolLogoMap = useMemo(() => {
     const map: Record<string, string> = {};
@@ -125,12 +142,6 @@ export const GameBoard: React.FC<GameBoardProps> = ({
   }, [activeCharacters, roster.schools]);
 
   const filteredBySchool = useMemo(() => {
-    const q = searchQuery
-      .trim()
-      .normalize('NFKD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase();
-
     const groups: Array<{
       schoolId: string;
       label: string;
@@ -147,20 +158,13 @@ export const GameBoard: React.FC<GameBoardProps> = ({
 
       const visible = allInSchool.filter((c) => {
         if (hideEliminated && eliminatedSet.has(c.id)) return false;
-        if (q) {
-          const hay = `${c.name} ${c.short_name} ${sc.label} ${c.school} ${c.club_name || ''} ${c.affiliation}`
-            .normalize('NFKD')
-            .replace(/[\u0300-\u036f]/g, '')
-            .toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
+        return matchesCharSearch(c, sc.label, sc.label_jp, searchQuery);
       });
 
       if (visible.length > 0) {
         groups.push({
           schoolId: sc.id,
-          label: sc.label,
+          label: getSchoolDisplayName(sc, lang),
           logo: sc.logo,
           characters: visible,
           remainingInSchool,
@@ -169,7 +173,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       }
     }
     return groups;
-  }, [activeCharacters, activeSchools, eliminatedSet, hideEliminated, schoolFilter, searchQuery]);
+  }, [activeCharacters, activeSchools, eliminatedSet, hideEliminated, lang, schoolFilter, searchQuery]);
 
   const commitEliminatedIds = useCallback(
     (nextIds: string[]) => {
@@ -224,7 +228,6 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     onSetEliminatedIds(previous);
   }, [onSetEliminatedIds, phase, undoStack]);
 
-  // Ctrl+Z / Cmd+Z keyboard shortcut
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (phase !== 'playing') return;
@@ -241,20 +244,36 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleUndo, phase, undoStack.length]);
 
-  const inspectedChar = inspectedCharId ? charMap.get(inspectedCharId) || null : null;
   const mySecretChar = me.secretCharacterId ? charMap.get(me.secretCharacterId) || null : null;
+
+  // Rule #4: Default to showing own secret card whenever no other character is inspected
+  const inspectedChar = inspectedCharId ? charMap.get(inspectedCharId) || null : null;
+  const sidebarChar = inspectedChar ?? (phase === 'playing' ? mySecretChar : null);
+  const isViewingOwnSecret =
+    sidebarChar !== null && mySecretChar !== null && sidebarChar.id === mySecretChar.id;
+
   const pendingManualChar = pendingManualPickId ? charMap.get(pendingManualPickId) || null : null;
-  const isMyTurn = turnPlayerId === me.id;
   const guessLockedTurn1 = turnNumber < 2;
+  const canGuess = phase === 'playing' && !guessLockedTurn1 && isMyTurn;
   const isUntilFound = options.guessMode === 'until_found';
 
-  const guessBtnLabel = isUntilFound
-    ? guessLockedTurn1
-      ? 'Deviner (Tour 2)'
-      : 'Deviner'
-    : guessLockedTurn1
-      ? 'Réponse finale (Tour 2)'
-      : 'Réponse finale';
+  const guessBtnLabel = guessLockedTurn1
+    ? isUntilFound
+      ? t('guessBtnTurn2')
+      : t('finalAnswerTurn2')
+    : !isMyTurn
+      ? t('guessBtnOppTurn')
+      : isUntilFound
+        ? t('guessBtn')
+        : t('finalAnswerBtn');
+
+  const guessBtnTooltip = guessLockedTurn1
+    ? t('guessLockTurn1Title')
+    : !isMyTurn
+      ? t('guessLockOppTurnTitle')
+      : isUntilFound
+        ? t('guessActiveTitle')
+        : t('finalAnswerActiveTitle');
 
   const handleCardClick = (char: Character) => {
     if (phase === 'choosing') {
@@ -281,6 +300,14 @@ export const GameBoard: React.FC<GameBoardProps> = ({
   const showWrongGuessBanner =
     phase === 'playing' && lastWrongGuess && lastWrongGuess.id !== dismissedWrongGuessId;
 
+  const mySecretName = mySecretChar ? getCharDisplayName(mySecretChar, lang) : '';
+  const guessedCharName = guessedChar ? getCharDisplayName(guessedChar, lang) : '';
+  const wrongGuessDisplayName = lastWrongGuess
+    ? lang === 'ja'
+      ? lastWrongGuess.characterNameJp || lastWrongGuess.characterName
+      : lastWrongGuess.characterName
+    : '';
+
   return (
     <div className="game-layout">
       {/* GAMEPLAY HUD */}
@@ -292,12 +319,13 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               <>
                 <div
                   className={`secret-thumb-wrap ${secretHidden ? 'is-hidden' : ''}`}
-                  onClick={() => !secretHidden && handlePreviewChar(mySecretChar)}
-                  title={
-                    secretHidden
-                      ? 'Carte masquée'
-                      : 'Cliquer pour inspecter votre carte secrète dans le panneau gauche'
-                  }
+                  onClick={() => {
+                    if (!secretHidden) {
+                      setInspectedCharId(null);
+                      setMobileSidebarOpen(true);
+                    }
+                  }}
+                  title={secretHidden ? t('secretMaskedTitle') : t('yourSecretBanner')}
                 >
                   {secretHidden ? (
                     <div className="secret-thumb-back">
@@ -310,7 +338,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                     >
                       <img
                         src={assetUrl(mySecretChar.sprite)}
-                        alt={mySecretChar.name}
+                        alt={mySecretName}
                         style={{
                           transformOrigin: `${mySecretChar.focal_x}% ${mySecretChar.focal_y}%`,
                           transform: `translateX(${(-mySecretChar.focal_x).toFixed(1)}%) scale(${mySecretChar.scale})`,
@@ -320,9 +348,9 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                   )}
                 </div>
                 <div className="secret-meta">
-                  <span className="secret-label">Ma carte secrète</span>
+                  <span className="secret-label">{t('mySecretCard')}</span>
                   <strong className="secret-name">
-                    {secretHidden ? '••••••••' : mySecretChar.name}
+                    {secretHidden ? '••••••••' : mySecretName}
                   </strong>
                   <button
                     type="button"
@@ -330,47 +358,57 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                     onClick={() => setSecretHidden((v) => !v)}
                   >
                     {secretHidden ? <Eye size={12} /> : <EyeOff size={12} />}
-                    <span>{secretHidden ? 'Afficher' : 'Masquer'}</span>
+                    <span>{secretHidden ? t('show') : t('hide')}</span>
                   </button>
                 </div>
               </>
             ) : (
               <div className="secret-meta">
-                <span className="secret-label">Ma carte secrète</span>
-                <strong className="secret-name">Choix en cours...</strong>
+                <span className="secret-label">{t('mySecretCard')}</span>
+                <strong className="secret-name">{t('pickingSecret')}</strong>
               </div>
             )}
           </div>
 
-          {/* COUNTERS + PROMINENT END TURN BUTTON */}
+          {/* COUNTERS WITH AVATARS + PROMINENT END TURN BUTTON */}
           <div className="hud-center">
             <div className="counters-pair">
               <div className="counter-chip is-me">
+                <img
+                  src={resolveAvatarSrc(me.avatarId, roster)}
+                  alt=""
+                  className="hud-player-avatar"
+                />
                 <span className="counter-who">{me.name}</span>
                 <strong className="tabular">
                   {me.remainingCount}
                   <small>/{activeCharacters.length}</small>
                 </strong>
                 {isUntilFound && me.failedGuesses > 0 && (
-                  <span className="fail-pill tabular" title="Essais ratés">
+                  <span className="fail-pill tabular" title={t('missesTooltip')}>
                     ✕ {me.failedGuesses}
                   </span>
                 )}
               </div>
 
-              <span className="vs-sep">VS</span>
+              <span className="vs-sep">{t('vs')}</span>
 
               <div className="counter-chip is-opp">
+                <img
+                  src={resolveAvatarSrc(opponent?.avatarId, roster)}
+                  alt=""
+                  className="hud-player-avatar"
+                />
                 <span className="counter-who">
-                  {opponent?.name || 'Adversaire'}
-                  {opponent && !opponent.connected && ' (off)'}
+                  {opponent?.name || 'Opponent'}
+                  {opponent && !opponent.connected && ` ${t('offlineTag')}`}
                 </span>
                 <strong className="tabular">
                   {opponent ? opponent.remainingCount : 0}
                   <small>/{activeCharacters.length}</small>
                 </strong>
                 {isUntilFound && opponent && opponent.failedGuesses > 0 && (
-                  <span className="fail-pill tabular" title="Essais ratés de l’adversaire">
+                  <span className="fail-pill tabular" title={t('missesTooltip')}>
                     ✕ {opponent.failedGuesses}
                   </span>
                 )}
@@ -380,7 +418,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             {phase === 'playing' && (
               <div className="turn-controls-row">
                 <span className={`turn-pill tabular ${isMyTurn ? 'is-my-turn' : ''}`}>
-                  Tour {turnNumber}
+                  {t('turnBadge', { turn: turnNumber })}
                   {turnNumber === 1 ? ` (${turnsCompleted === 0 ? '1/2' : '2/2'})` : ''}
                 </span>
 
@@ -390,13 +428,15 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                   onClick={onEndTurn}
                   title={
                     isMyTurn
-                      ? 'Terminer votre tour et passer la main'
-                      : `C’est au tour de ${opponent?.name || 'l’adversaire'} (cliquer pour passer la main)`
+                      ? t('endTurnTooltipMy')
+                      : t('endTurnTooltipOpp', { name: opponent?.name || '' })
                   }
                 >
                   <ArrowRightCircle size={19} />
                   <span>
-                    {isMyTurn ? 'Fin de tour' : `Tour de ${opponent?.name || 'l’adversaire'}`}
+                    {isMyTurn
+                      ? t('endTurnBtn')
+                      : t('opponentTurnBtn', { name: opponent?.name || '' })}
                   </span>
                 </button>
               </div>
@@ -405,21 +445,17 @@ export const GameBoard: React.FC<GameBoardProps> = ({
 
           {/* RIGHT ACTIONS */}
           <div className="hud-actions">
+            <LanguageSwitch />
+
             {phase === 'playing' && (
               <button
                 type="button"
                 className="btn-game btn-game-yellow"
-                disabled={guessLockedTurn1}
-                title={
-                  guessLockedTurn1
-                    ? 'Impossible de deviner au Tour 1 — débloqué au Tour 2 après que les 2 joueurs aient fini leur tour'
-                    : isUntilFound
-                      ? 'Deviner le personnage de l’adversaire'
-                      : 'Proposer une réponse finale (Mort subite)'
-                }
-                onClick={() => !guessLockedTurn1 && setGuessModalOpen(true)}
+                disabled={!canGuess}
+                title={guessBtnTooltip}
+                onClick={() => canGuess && setGuessModalOpen(true)}
               >
-                {guessLockedTurn1 ? <Lock size={16} /> : <Target size={16} />}
+                {!canGuess ? <Lock size={16} /> : <Target size={16} />}
                 <span>{guessBtnLabel}</span>
               </button>
             )}
@@ -430,20 +466,20 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 onClick={() => setResultDismissed(false)}
               >
                 <Trophy size={16} />
-                <span>Résultat</span>
+                <span>{t('resultBtn')}</span>
               </button>
             )}
             <button type="button" className="btn-game btn-game-dark btn-sm" onClick={onOpenChat}>
               <MessageSquare size={15} />
-              <span className="hide-mobile">Chat</span>
+              <span className="hide-mobile">{t('chatBtn')}</span>
               {unreadChat > 0 && <span className="unread-pill">{unreadChat}</span>}
             </button>
             <button
               type="button"
               className="btn-game btn-game-danger-soft btn-sm icon-only"
               onClick={onLeaveRoom}
-              title={`Quitter le salon ${roomCode}`}
-              aria-label="Quitter le salon"
+              title={`${t('leaveBtn')} (${roomCode})`}
+              aria-label={t('leaveBtn')}
             >
               <LogOut size={15} />
             </button>
@@ -458,14 +494,14 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             onClick={() => setMobileSidebarOpen(true)}
           >
             <PanelLeftOpen size={15} />
-            <span>Fiche &amp; Auto</span>
+            <span>{t('sidebarToggleBtn')}</span>
           </button>
 
           <div className="search-input-wrap">
             <Search size={14} />
             <input
               type="text"
-              placeholder="Rechercher par nom, école ou club..."
+              placeholder={t('searchBoardPlaceholder')}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
@@ -474,7 +510,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 type="button"
                 className="clear-search-btn"
                 onClick={() => setSearchQuery('')}
-                aria-label="Effacer la recherche"
+                aria-label={t('close')}
               >
                 <X size={14} />
               </button>
@@ -485,12 +521,14 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             className="select-control"
             value={schoolFilter}
             onChange={(e) => setSchoolFilter(e.target.value)}
-            aria-label="Filtrer par école"
+            aria-label={t('specSchool')}
           >
-            <option value="ALL">Toutes les écoles ({activeSchools.length})</option>
+            <option value="ALL">
+              {t('allSchoolsCount', { count: activeSchools.length })}
+            </option>
             {activeSchools.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.label}
+                {getSchoolDisplayName(s, lang)}
               </option>
             ))}
           </select>
@@ -503,7 +541,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                   checked={hideEliminated}
                   onChange={(e) => setHideEliminated(e.target.checked)}
                 />
-                <span>Masquer éliminées</span>
+                <span>{t('hideEliminated')}</span>
               </label>
 
               <button
@@ -511,10 +549,10 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 className="btn-game btn-game-white btn-sm"
                 disabled={undoStack.length === 0}
                 onClick={handleUndo}
-                title="Annuler la dernière action (Ctrl+Z)"
+                title={t('undoTooltip')}
               >
                 <Undo2 size={14} />
-                <span>Annuler</span>
+                <span>{t('undoBtn')}</span>
               </button>
 
               {me.eliminatedIds.length > 0 && (
@@ -522,15 +560,14 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                   type="button"
                   className="btn-game btn-game-soft btn-sm"
                   onClick={handleResetAll}
-                  title="Remettre toutes vos cartes face visible"
                 >
                   <RotateCcw size={13} />
-                  <span>Tout relever</span>
+                  <span>{t('resetAllBtn')}</span>
                 </button>
               )}
 
               <span className="hud-mode-tag">
-                {isUntilFound ? 'Mode : Jusqu’à trouver' : 'Mode : Mort subite'}
+                {isUntilFound ? t('modePillUntil') : t('modePillSudden')}
               </span>
             </>
           )}
@@ -543,17 +580,21 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           <div className="wrong-guess-banner-inner">
             <AlertTriangle size={17} />
             <span>
-              <strong>{lastWrongGuess.guesserName}</strong> a tenté{' '}
-              <strong>{lastWrongGuess.characterName}</strong> — <strong>Raté !</strong>{' '}
               {lastWrongGuess.guesserId === me.id
-                ? 'La carte a été éliminée et le tour passe à ton adversaire.'
-                : 'C’est maintenant à ton tour !'}
+                ? t('wrongGuessBannerSelf', {
+                    name: lastWrongGuess.guesserName,
+                    char: wrongGuessDisplayName,
+                  })
+                : t('wrongGuessBannerOther', {
+                    name: lastWrongGuess.guesserName,
+                    char: wrongGuessDisplayName,
+                  })}
             </span>
             <button
               type="button"
               className="banner-dismiss-btn"
               onClick={() => setDismissedWrongGuessId(lastWrongGuess.id)}
-              aria-label="Masquer cette notification"
+              aria-label={t('close')}
             >
               <X size={15} />
             </button>
@@ -568,17 +609,20 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             <div className="choosing-waiting">
               <CheckCircle2 size={20} />
               <span>
-                Ta carte secrète (<strong>{mySecretChar?.name}</strong>) est verrouillée ! En attente
-                de <strong>{opponent?.name}</strong>...
+                {t('manualPickWaiting', {
+                  name: mySecretName,
+                  opp: opponent?.name || '',
+                })}
               </span>
             </div>
           ) : (
             <div className="choosing-prompt">
               <div>
-                <strong>Choisis ta carte secrète</strong>
+                <strong>{t('manualPickTitle')}</strong>
                 <p>
-                  Clique sur un personnage du plateau pour le sélectionner secrètement
-                  {opponent?.secretConfirmed ? ` (${opponent.name} a déjà choisi !)` : '.'}
+                  {opponent?.secretConfirmed
+                    ? t('manualPickDescOppDone', { opp: opponent.name })
+                    : t('manualPickDesc')}
                 </p>
               </div>
               {pendingManualChar && (
@@ -591,7 +635,11 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                   }}
                 >
                   <CheckCircle2 size={16} />
-                  <span>Confirmer : {pendingManualChar.name}</span>
+                  <span>
+                    {t('manualPickConfirm', {
+                      name: getCharDisplayName(pendingManualChar, lang),
+                    })}
+                  </span>
                 </button>
               )}
             </div>
@@ -602,7 +650,11 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       {/* TWO-COLUMN WORKSPACE: LEFT DETAIL SIDEBAR + RIGHT BOARD */}
       <div className="game-workspace">
         <CharacterDetailSidebar
-          character={inspectedChar}
+          character={sidebarChar}
+          mySecretChar={mySecretChar}
+          isViewingOwnSecret={isViewingOwnSecret}
+          secretHidden={secretHidden}
+          schaleLogo={roster.schale_logo}
           activeCharacters={activeCharacters}
           schools={activeSchools}
           schoolLogoMap={schoolLogoMap}
@@ -613,6 +665,8 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           mobileOpen={mobileSidebarOpen}
           onCloseMobile={() => setMobileSidebarOpen(false)}
           onCloseCharacter={() => setInspectedCharId(null)}
+          onReturnToSecret={() => setInspectedCharId(null)}
+          onToggleSecretHidden={() => setSecretHidden((v) => !v)}
           onToggleSingle={handleToggleSingle}
           onPickSecret={(char) => {
             onPickSecret(char.id);
@@ -626,7 +680,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         <main className="board-container">
           {filteredBySchool.length === 0 ? (
             <div className="empty-state">
-              <p>Aucun personnage trouvé avec ces filtres.</p>
+              <p>{t('noFilterMatch')}</p>
               <button
                 type="button"
                 className="btn-game btn-game-cyan"
@@ -636,7 +690,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                   setHideEliminated(false);
                 }}
               >
-                Réinitialiser les filtres
+                {t('resetFilters')}
               </button>
             </div>
           ) : (
@@ -697,6 +751,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         schaleLogo={roster.schale_logo}
         guessMode={options.guessMode}
         turnNumber={turnNumber}
+        isMyTurn={isMyTurn}
         onConfirmGuess={(charId) => {
           setGuessModalOpen(false);
           onMakeGuess(charId);
@@ -704,7 +759,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         onClose={() => setGuessModalOpen(false)}
       />
 
-      {/* END OF GAME RESULT MODAL */}
+      {/* RESULT MODAL */}
       {phase === 'finished' && result && !resultDismissed && (
         <div className="modal-backdrop" role="dialog" aria-modal="true">
           <div className="result-modal">
@@ -712,44 +767,29 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               type="button"
               className="btn-cartoon-close modal-top-close"
               onClick={() => setResultDismissed(true)}
-              aria-label="Voir le plateau"
+              aria-label={t('close')}
             >
               <X size={18} />
             </button>
 
             <div className={`result-banner ${iWon ? 'is-win' : 'is-lose'}`}>
               <Trophy size={32} />
-              <h2>{iWon ? 'Victoire !' : 'Défaite !'}</h2>
+              <h2>{iWon ? t('victoryTitle') : t('defeatTitle')}</h2>
               <p>
-                {result.guesserId === me.id ? (
-                  result.correct ? (
-                    <>
-                      Bravo ! Tu as trouvé <strong>{guessedChar?.name}</strong> !
-                    </>
-                  ) : (
-                    <>
-                      Tu as proposé <strong>{guessedChar?.name}</strong> — mauvaise cible (mort
-                      subite).
-                    </>
-                  )
-                ) : result.correct ? (
-                  <>
-                    <strong>{opponent?.name}</strong> a trouvé ta carte secrète (
-                    <strong>{guessedChar?.name}</strong>).
-                  </>
-                ) : (
-                  <>
-                    <strong>{opponent?.name}</strong> a proposé <strong>{guessedChar?.name}</strong>{' '}
-                    et s’est trompé !
-                  </>
-                )}
+                {result.guesserId === me.id
+                  ? result.correct
+                    ? t('resultSelfWin', { char: guessedCharName })
+                    : t('resultSelfLose', { char: guessedCharName })
+                  : result.correct
+                    ? t('resultOppWin', { opp: opponent?.name || '', char: guessedCharName })
+                    : t('resultOppLose', { opp: opponent?.name || '', char: guessedCharName })}
               </p>
             </div>
 
             <div className="result-reveal-grid">
               {mySecretChar && (
                 <div className="reveal-column">
-                  <span className="reveal-label">Ta carte ({me.name})</span>
+                  <span className="reveal-label">{t('yourCardLabel', { name: me.name })}</span>
                   <div className="reveal-card-box">
                     <CharacterCard
                       character={mySecretChar}
@@ -766,7 +806,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               {oppSecretChar && (
                 <div className="reveal-column">
                   <span className="reveal-label">
-                    Carte de {opponent?.name || 'l’adversaire'}
+                    {t('oppCardLabel', { name: opponent?.name || '' })}
                   </span>
                   <div className="reveal-card-box">
                     <CharacterCard
@@ -792,10 +832,10 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 <RefreshCw size={17} />
                 <span>
                   {me.rematchRequested
-                    ? `En attente de ${opponent?.name}...`
+                    ? t('rematchWait', { name: opponent?.name || '' })
                     : opponent?.rematchRequested
-                      ? 'Accepter la revanche !'
-                      : 'Revanche'}
+                      ? t('rematchAccept')
+                      : t('rematchBtn')}
                 </span>
               </button>
 
@@ -806,7 +846,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                   onClick={onReturnToLobby}
                 >
                   <Sliders size={16} />
-                  <span>Changer les règles</span>
+                  <span>{t('changeRulesBtn')}</span>
                 </button>
               )}
             </div>

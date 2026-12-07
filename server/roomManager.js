@@ -29,7 +29,7 @@ export class RoomManager {
       }
       if (!this.rooms.has(code)) return code;
     }
-    throw new Error('Impossible de générer un code de salon unique.');
+    throw new Error('Failed to generate a unique room code.');
   }
 
   sanitizeName(name, fallback = 'Sensei') {
@@ -38,6 +38,14 @@ export class RoomManager {
       .trim()
       .slice(0, 24);
     return clean || fallback;
+  }
+
+  sanitizeAvatarId(avatarId) {
+    const clean = String(avatarId ?? '').trim().slice(0, 64);
+    if (!clean || clean === 'schale') return 'schale';
+    const roster = getRoster();
+    const exists = roster.characters.some((c) => c.id === clean);
+    return exists ? clean : 'schale';
   }
 
   touch(room) {
@@ -55,10 +63,7 @@ export class RoomManager {
       if (now - room.lastActivity > ROOM_TTL_MS) {
         for (const p of room.players) {
           if (p.ws && p.ws.readyState === 1) {
-            this.send(p.ws, {
-              type: 'error',
-              message: 'Le salon a expiré après 2 heures d’inactivité.',
-            });
+            this.sendError(p.ws, 'ROOM_EXPIRED', {}, 'Room expired after 2 hours of inactivity.');
             p.ws.close(1000, 'Room expired');
           }
         }
@@ -73,11 +78,22 @@ export class RoomManager {
     }
   }
 
-  addSystemMessage(room, text) {
+  sendError(ws, code, params = {}, message = 'An error occurred.') {
+    this.send(ws, {
+      type: 'error',
+      code,
+      params,
+      message,
+    });
+  }
+
+  addSystemMessage(room, msgKey, msgParams = {}, text = '') {
     room.chat.push({
       id: crypto.randomUUID(),
       senderId: 'system',
       senderName: 'SCHALE',
+      msgKey,
+      msgParams,
       text,
       system: true,
       timestamp: Date.now(),
@@ -113,6 +129,7 @@ export class RoomManager {
         me: {
           id: player.id,
           name: player.name,
+          avatarId: player.avatarId,
           isHost: player.isHost,
           ready: player.ready,
           connected: player.connected,
@@ -127,6 +144,7 @@ export class RoomManager {
           ? {
               id: opponent.id,
               name: opponent.name,
+              avatarId: opponent.avatarId,
               isHost: opponent.isHost,
               ready: opponent.ready,
               connected: opponent.connected,
@@ -148,12 +166,13 @@ export class RoomManager {
     }
   }
 
-  createRoom(ws, rawName) {
+  createRoom(ws, rawName, rawAvatarId) {
     const code = this.generateRoomCode();
     const player = {
       id: 'p1',
       token: crypto.randomBytes(16).toString('hex'),
       name: this.sanitizeName(rawName, 'Sensei 1'),
+      avatarId: this.sanitizeAvatarId(rawAvatarId),
       isHost: true,
       ready: false,
       connected: true,
@@ -187,7 +206,12 @@ export class RoomManager {
       result: null,
     };
 
-    this.addSystemMessage(room, `${player.name} a créé le salon ${code}.`);
+    this.addSystemMessage(
+      room,
+      'room_created',
+      { name: player.name, code },
+      `${player.name} created room ${code}.`
+    );
     this.rooms.set(code, room);
 
     ws._roomCode = code;
@@ -202,21 +226,21 @@ export class RoomManager {
     this.broadcastState(room);
   }
 
-  joinRoom(ws, rawCode, rawName) {
+  joinRoom(ws, rawCode, rawName, rawAvatarId) {
     const code = String(rawCode ?? '').trim().toUpperCase();
     const room = this.rooms.get(code);
     if (!room) {
-      this.send(ws, { type: 'error', message: `Salon "${code}" introuvable.` });
+      this.sendError(ws, 'ROOM_NOT_FOUND', { code }, `Room "${code}" not found.`);
       return;
     }
 
     if (room.players.length >= 2) {
-      this.send(ws, { type: 'error', message: 'Ce salon est déjà complet (2/2 joueurs).' });
+      this.sendError(ws, 'ROOM_FULL', {}, 'This room is already full (2/2 players).');
       return;
     }
 
     if (room.phase !== 'lobby') {
-      this.send(ws, { type: 'error', message: 'Une partie est déjà en cours dans ce salon.' });
+      this.sendError(ws, 'GAME_IN_PROGRESS', {}, 'A match is already in progress in this room.');
       return;
     }
 
@@ -226,6 +250,7 @@ export class RoomManager {
       id: playerId,
       token: crypto.randomBytes(16).toString('hex'),
       name: this.sanitizeName(rawName, 'Sensei 2'),
+      avatarId: this.sanitizeAvatarId(rawAvatarId),
       isHost: room.players.length === 0,
       ready: false,
       connected: true,
@@ -239,7 +264,12 @@ export class RoomManager {
 
     room.players.push(player);
     this.touch(room);
-    this.addSystemMessage(room, `${player.name} a rejoint le salon.`);
+    this.addSystemMessage(
+      room,
+      'player_joined',
+      { name: player.name },
+      `${player.name} joined the room.`
+    );
 
     ws._roomCode = code;
     ws._playerId = player.id;
@@ -259,7 +289,8 @@ export class RoomManager {
     if (!room) {
       this.send(ws, {
         type: 'reconnect_failed',
-        message: 'Le salon n’existe plus ou a expiré.',
+        code: 'ROOM_EXPIRED',
+        message: 'Room no longer exists or has expired.',
       });
       return;
     }
@@ -268,7 +299,8 @@ export class RoomManager {
     if (!player) {
       this.send(ws, {
         type: 'reconnect_failed',
-        message: 'Session invalide pour ce salon.',
+        code: 'INVALID_SESSION',
+        message: 'Invalid session for this room.',
       });
       return;
     }
@@ -330,6 +362,7 @@ export class RoomManager {
       return;
     }
 
+    // Preserve remaining player's name, avatarId and token completely untouched
     const remaining = room.players[0];
     remaining.isHost = true;
     remaining.ready = false;
@@ -346,16 +379,26 @@ export class RoomManager {
     room.lastWrongGuess = null;
     room.rulesChangedAlert = null;
     room.result = null;
-    this.addSystemMessage(room, `${player.name} a quitté le salon.`);
+    this.addSystemMessage(
+      room,
+      'player_left',
+      { name: player.name },
+      `${player.name} left the room.`
+    );
     this.touch(room);
     this.broadcastState(room);
   }
 
-  updateName(ws, rawName) {
+  updateProfile(ws, rawName, rawAvatarId) {
     const ctx = this.getContext(ws);
     if (!ctx) return;
     const { room, player } = ctx;
-    player.name = this.sanitizeName(rawName, player.name);
+    if (rawName !== undefined) {
+      player.name = this.sanitizeName(rawName, player.name);
+    }
+    if (rawAvatarId !== undefined) {
+      player.avatarId = this.sanitizeAvatarId(rawAvatarId);
+    }
     this.touch(room);
     this.broadcastState(room);
   }
@@ -424,12 +467,14 @@ export class RoomManager {
         guest.ready = false;
         room.rulesChangedAlert = {
           id: crypto.randomUUID(),
+          hostName: player.name,
           timestamp: Date.now(),
-          message: `${player.name} a modifié les règles du salon — reconfirmez « Je suis prêt » !`,
         };
         this.addSystemMessage(
           room,
-          `${player.name} a modifié les règles : ${guest.name} doit reconfirmer « Je suis prêt ».`
+          'rules_changed_chat',
+          { hostName: player.name, guestName: guest.name },
+          `${player.name} updated the rules: ${guest.name} must confirm Ready again.`
         );
       }
     }
@@ -456,10 +501,7 @@ export class RoomManager {
     const activeChars = getActiveCharacters(room.options);
     if (activeChars.length < 2) {
       for (const p of room.players) {
-        this.send(p.ws, {
-          type: 'error',
-          message: 'Il faut au moins 2 personnages actifs pour lancer une partie.',
-        });
+        this.sendError(p.ws, 'NEED_2_CHARS', {}, 'At least 2 active characters are required to start.');
       }
       return false;
     }
@@ -498,13 +540,17 @@ export class RoomManager {
       const starter = room.players.find((p) => p.id === room.turnPlayerId);
       this.addSystemMessage(
         room,
-        `La partie commence (${activeChars.length} personnages) ! Tour 1 : ${starter?.name} commence.`
+        'game_started_random',
+        { count: activeChars.length, starter: starter?.name || '' },
+        `Match started (${activeChars.length} characters)! Turn 1: ${starter?.name} goes first.`
       );
     } else {
       room.phase = 'choosing';
       this.addSystemMessage(
         room,
-        `Choix libre (${activeChars.length} personnages) : chaque joueur choisit secrètement sa carte.`
+        'game_started_manual',
+        { count: activeChars.length },
+        `Manual pick (${activeChars.length} characters): each player secretly picks their card.`
       );
     }
 
@@ -521,19 +567,18 @@ export class RoomManager {
 
     const connectedPlayers = room.players.filter((p) => p.connected);
     if (connectedPlayers.length !== 2) {
-      this.send(ws, {
-        type: 'error',
-        message: 'Il faut exactement 2 joueurs connectés pour lancer la partie.',
-      });
+      this.sendError(ws, 'NEED_2_PLAYERS', {}, 'Exactly 2 connected players are required to start.');
       return;
     }
 
     const readyCount = connectedPlayers.filter((p) => p.ready).length;
     if (readyCount < 2) {
-      this.send(ws, {
-        type: 'error',
-        message: `Tous les joueurs doivent être prêts avant de lancer (${readyCount}/2 prêts).`,
-      });
+      this.sendError(
+        ws,
+        'PLAYERS_NOT_READY',
+        { readyCount },
+        `All players must be ready before starting (${readyCount}/2 ready).`
+      );
       return;
     }
 
@@ -547,7 +592,7 @@ export class RoomManager {
     if (room.phase !== 'choosing') return;
 
     if (!room.activeCharacterIds.includes(characterId)) {
-      this.send(ws, { type: 'error', message: 'Personnage invalide pour cette partie.' });
+      this.sendError(ws, 'INVALID_CHARACTER', {}, 'Invalid character for this match.');
       return;
     }
 
@@ -562,7 +607,9 @@ export class RoomManager {
       const starter = room.players.find((p) => p.id === room.turnPlayerId);
       this.addSystemMessage(
         room,
-        `Les deux cartes secrètes sont prêtes ! Tour 1 : ${starter?.name} commence.`
+        'secrets_ready',
+        { starter: starter?.name || '' },
+        `Both secret cards are locked! Turn 1: ${starter?.name} goes first.`
       );
     }
 
@@ -639,10 +686,23 @@ export class RoomManager {
 
     const currentTurn = this.computeTurnNumber(room);
     if (currentTurn < 2) {
-      this.send(ws, {
-        type: 'error',
-        message: 'Impossible de deviner pendant le Tour 1. Les deux joueurs doivent finir leur premier tour !',
-      });
+      this.sendError(
+        ws,
+        'GUESS_TURN_1',
+        {},
+        'You cannot guess during Turn 1. Both players must finish their first turn!'
+      );
+      return;
+    }
+
+    // Rule #5: Only allow guessing during your own turn
+    if (room.turnPlayerId !== player.id) {
+      this.sendError(
+        ws,
+        'NOT_YOUR_TURN',
+        {},
+        'You can only guess during your own turn.'
+      );
       return;
     }
 
@@ -650,13 +710,14 @@ export class RoomManager {
     if (!opponent || !opponent.secretCharacterId) return;
 
     if (!room.activeCharacterIds.includes(characterId)) {
-      this.send(ws, { type: 'error', message: 'Personnage invalide.' });
+      this.sendError(ws, 'INVALID_CHARACTER', {}, 'Invalid character.');
       return;
     }
 
     const roster = getRoster();
     const guessedChar = roster.characters.find((c) => c.id === characterId);
     const guessedName = guessedChar ? guessedChar.name : characterId;
+    const guessedNameJp = guessedChar?.display_name_jp || guessedName;
 
     const correct = characterId === opponent.secretCharacterId;
 
@@ -672,11 +733,21 @@ export class RoomManager {
         guesserName: player.name,
         characterId,
         characterName: guessedName,
+        characterNameJp: guessedNameJp,
         timestamp: Date.now(),
       };
       this.addSystemMessage(
         room,
-        `${player.name} a tenté ${guessedName} — Raté ! (Essais ratés : ${player.failedGuesses}). Tour ${nextTurn} : ${opponent.name}.`
+        'wrong_guess_until_found',
+        {
+          name: player.name,
+          charName: guessedName,
+          charNameJp: guessedNameJp,
+          fails: player.failedGuesses,
+          nextTurn,
+          nextPlayer: opponent.name,
+        },
+        `${player.name} guessed ${guessedName} — Miss! (Misses: ${player.failedGuesses}). Turn ${nextTurn}: ${opponent.name}.`
       );
       this.touch(room);
       this.broadcastState(room);
@@ -703,12 +774,26 @@ export class RoomManager {
       },
     };
 
-    this.addSystemMessage(
-      room,
-      correct
-        ? `${player.name} a trouvé ${guessedName} et remporte la partie !`
-        : `${player.name} a proposé ${guessedName} (raté — mort subite) — ${winner.name} remporte la partie !`
-    );
+    if (correct) {
+      this.addSystemMessage(
+        room,
+        'guess_correct_win',
+        { name: player.name, charName: guessedName, charNameJp: guessedNameJp },
+        `${player.name} found ${guessedName} and wins the match!`
+      );
+    } else {
+      this.addSystemMessage(
+        room,
+        'guess_wrong_sudden_death',
+        {
+          name: player.name,
+          charName: guessedName,
+          charNameJp: guessedNameJp,
+          winner: winner.name,
+        },
+        `${player.name} guessed ${guessedName} (Miss — sudden death) — ${winner.name} wins!`
+      );
+    }
 
     this.touch(room);
     this.broadcastState(room);
@@ -726,6 +811,7 @@ export class RoomManager {
       id: crypto.randomUUID(),
       senderId: player.id,
       senderName: player.name,
+      senderAvatarId: player.avatarId,
       text,
       system: false,
       timestamp: Date.now(),
@@ -749,10 +835,15 @@ export class RoomManager {
     this.touch(room);
 
     if (room.players.every((p) => p.rematchRequested)) {
-      this.addSystemMessage(room, 'Revanche acceptée ! Nouvelle partie lancée.');
+      this.addSystemMessage(room, 'rematch_started', {}, 'Rematch accepted! Starting a new round.');
       this.beginRound(room);
     } else {
-      this.addSystemMessage(room, `${player.name} propose une revanche.`);
+      this.addSystemMessage(
+        room,
+        'rematch_requested',
+        { name: player.name },
+        `${player.name} wants a rematch.`
+      );
       this.broadcastState(room);
     }
   }
@@ -779,7 +870,12 @@ export class RoomManager {
       p.rematchRequested = false;
     }
 
-    this.addSystemMessage(room, `${player.name} a ramené le salon à l’écran de préparation.`);
+    this.addSystemMessage(
+      room,
+      'returned_to_lobby',
+      { name: player.name },
+      `${player.name} returned the room to lobby settings.`
+    );
     this.touch(room);
     this.broadcastState(room);
   }
@@ -789,16 +885,16 @@ export class RoomManager {
     try {
       msg = JSON.parse(String(rawMessage));
     } catch {
-      this.send(ws, { type: 'error', message: 'Message JSON invalide.' });
+      this.sendError(ws, 'INVALID_JSON', {}, 'Invalid JSON message.');
       return;
     }
 
     switch (msg?.type) {
       case 'create_room':
-        this.createRoom(ws, msg.name);
+        this.createRoom(ws, msg.name, msg.avatarId);
         break;
       case 'join_room':
-        this.joinRoom(ws, msg.roomCode, msg.name);
+        this.joinRoom(ws, msg.roomCode, msg.name, msg.avatarId);
         break;
       case 'reconnect':
         this.reconnect(ws, msg.roomCode, msg.token);
@@ -807,7 +903,10 @@ export class RoomManager {
         this.leaveRoom(ws);
         break;
       case 'update_name':
-        this.updateName(ws, msg.name);
+        this.updateProfile(ws, msg.name, undefined);
+        break;
+      case 'update_profile':
+        this.updateProfile(ws, msg.name, msg.avatarId);
         break;
       case 'update_options':
       case 'update_settings':

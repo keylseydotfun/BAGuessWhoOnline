@@ -1,11 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X, Send, MessageSquare } from 'lucide-react';
-import type { ChatMessage } from '../types';
+import type { ChatMessage, RosterData } from '../types';
+import { useLanguage } from '../i18n/LanguageContext';
+import { resolveAvatarSrc } from '../utils/profile';
 
 interface ChatDrawerProps {
   open: boolean;
   messages: ChatMessage[];
   myId: string;
+  roster: RosterData;
   onSend: (text: string) => void;
   onClose: () => void;
 }
@@ -14,9 +17,11 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
   open,
   messages,
   myId,
+  roster,
   onSend,
   onClose,
 }) => {
+  const { lang, t, formatSystemMessage } = useLanguage();
   const [draft, setDraft] = useState('');
   const listRef = useRef<HTMLDivElement | null>(null);
 
@@ -39,27 +44,35 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
       <div className="chat-drawer-header">
         <div className="chat-header-title">
           <MessageSquare size={18} />
-          <span>Chat du salon</span>
+          <span>{t('chatTitle')}</span>
         </div>
-        <button type="button" className="modal-close-inline" onClick={onClose} aria-label="Fermer le chat">
+        <button
+          type="button"
+          className="modal-close-inline"
+          onClick={onClose}
+          aria-label={t('close')}
+        >
           <X size={18} />
         </button>
       </div>
 
       <div className="chat-messages" ref={listRef}>
         {messages.length === 0 ? (
-          <div className="chat-empty">Aucun message pour le moment.</div>
+          <div className="chat-empty">{t('chatEmpty')}</div>
         ) : (
           messages.map((m) => {
             const isMine = m.senderId === myId;
-            const timeStr = new Date(m.timestamp).toLocaleTimeString('fr-FR', {
-              hour: '2-digit',
-              minute: '2-digit',
-            });
+            const timeStr = new Date(m.timestamp).toLocaleTimeString(
+              lang === 'ja' ? 'ja-JP' : 'en-US',
+              {
+                hour: '2-digit',
+                minute: '2-digit',
+              }
+            );
             if (m.system) {
               return (
                 <div key={m.id} className="chat-msg is-system">
-                  <span className="chat-system-text">{m.text}</span>
+                  <span className="chat-system-text">{formatSystemMessage(m)}</span>
                   <span className="chat-time">{timeStr}</span>
                 </div>
               );
@@ -67,6 +80,13 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
             return (
               <div key={m.id} className={`chat-msg ${isMine ? 'is-mine' : 'is-other'}`}>
                 <div className="chat-msg-meta">
+                  {m.senderAvatarId && (
+                    <img
+                      src={resolveAvatarSrc(m.senderAvatarId, roster)}
+                      alt=""
+                      className="chat-meta-avatar"
+                    />
+                  )}
                   <span className="chat-sender">{m.senderName}</span>
                   <span className="chat-time">{timeStr}</span>
                 </div>
@@ -80,12 +100,17 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
       <form className="chat-input-bar" onSubmit={handleSubmit}>
         <input
           type="text"
-          placeholder="Poser une question..."
+          placeholder={t('chatPlaceholder')}
           maxLength={400}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
         />
-        <button type="submit" className="btn btn-primary btn-icon" disabled={!draft.trim()} aria-label="Envoyer">
+        <button
+          type="submit"
+          className="btn btn-primary btn-icon"
+          disabled={!draft.trim()}
+          aria-label={t('sendLabel')}
+        >
           <Send size={16} />
         </button>
       </form>

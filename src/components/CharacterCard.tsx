@@ -1,8 +1,10 @@
 import React from 'react';
 import { Search, Check } from 'lucide-react';
 import type { Character } from '../types';
+import { useLanguage } from '../i18n/LanguageContext';
 import { assetUrl } from '../utils/paths';
 import { getSchoolTheme } from '../utils/schoolThemes';
+import { getCharDisplayName } from '../utils/autoEliminate';
 
 interface CharacterCardProps {
   character: Character;
@@ -26,9 +28,11 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(
     onSelect,
     onPreview,
   }) => {
+    const { lang, t } = useLanguage();
     const theme = getSchoolTheme(character.school);
+    const displayName = getCharDisplayName(character, lang);
+    const schoolLabel = lang === 'ja' ? character.school_jp : theme.label;
 
-    // Framing values come directly from roster.json (auto-computed or FRAMING_OVERRIDES)
     const focalX = typeof character.focal_x === 'number' ? character.focal_x : 50;
     const focalY = typeof character.focal_y === 'number' ? character.focal_y : 24;
     const scale = typeof character.scale === 'number' ? character.scale : 1;
@@ -52,11 +56,11 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(
 
     const showTag = character.is_npc || character.source === 'jp' || character.is_collab;
     const tagText = character.is_collab
-      ? 'COLLAB'
+      ? t('tagCollab')
       : character.is_npc
-        ? 'PNJ'
+        ? t('tagNpc')
         : character.source === 'jp'
-          ? 'JP'
+          ? t('tagJp')
           : '';
     const tagClass = character.is_collab
       ? 'tag-collab'
@@ -69,8 +73,10 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(
         role="button"
         tabIndex={0}
         aria-pressed={eliminated}
-        aria-label={`${character.name} (${theme.label})${eliminated ? ' — éliminée' : ''}`}
-        title={eliminated ? `${character.name} (Éliminée — cliquer pour réafficher)` : character.name}
+        aria-label={`${displayName} (${schoolLabel})${eliminated ? ` — ${t('tagEliminated')}` : ''}`}
+        title={
+          eliminated ? t('cardEliminatedTitle', { name: displayName }) : displayName
+        }
         className={`ba-card ${eliminated ? 'is-eliminated' : ''} ${selected ? 'is-selected' : ''} ${compact ? 'is-compact' : ''}`}
         onClick={() => onSelect(character)}
         onContextMenu={handleContextMenu}
@@ -93,7 +99,6 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(
             />
             <div className="ba-card-gloss" />
 
-            {/* White academy logo top-right */}
             <img
               src={assetUrl(schoolLogo)}
               alt=""
@@ -103,14 +108,12 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(
               decoding="async"
             />
 
-            {/* Status micro-tag top-left */}
             {showTag && !compact && <span className={`ba-card-tag ${tagClass}`}>{tagText}</span>}
 
-            {/* Standing CG sprite centered using focal_x, focal_y & scale */}
             <div className="ba-card-sprite-wrap">
               <img
                 src={assetUrl(character.sprite)}
-                alt={character.name}
+                alt={displayName}
                 className="ba-card-sprite"
                 loading="lazy"
                 decoding="async"
@@ -123,19 +126,17 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(
               />
             </div>
 
-            {/* Bottom readability gradient + full name */}
             <div className="ba-card-scrim" />
             <div className="ba-card-name-wrap">
-              <span className="ba-card-name">{character.name}</span>
+              <span className="ba-card-name">{displayName}</span>
             </div>
 
-            {/* Hover magnifier button */}
             {!compact && (
               <button
                 type="button"
                 className="ba-card-zoom-btn"
-                title="Fiche élève & aperçu HD (ou clic droit)"
-                aria-label={`Fiche détaillée de ${character.name}`}
+                title={t('cardInspectTitle')}
+                aria-label={displayName}
                 onClick={handleZoomClick}
               >
                 <Search size={13} strokeWidth={2.5} />
@@ -149,7 +150,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(
             )}
           </div>
 
-          {/* OPAQUE SCHALE BACK FACE (Eliminated) */}
+          {/* OPAQUE SCHALE BACK FACE */}
           <div className="card-face card-back" aria-hidden={!eliminated}>
             <div className="card-back-grid" />
             <div className="card-back-tri-tl" />
@@ -165,7 +166,7 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(
               />
             </div>
             <div className="card-back-stamp">
-              <span>ÉLIMINÉE</span>
+              <span>{t('cardEliminatedStamp')}</span>
             </div>
           </div>
         </div>

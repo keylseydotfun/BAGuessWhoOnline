@@ -10,7 +10,7 @@ let cachedRoster = null;
 export function loadRoster() {
   if (!fs.existsSync(ROSTER_PATH)) {
     throw new Error(
-      `Fichier roster introuvable : ${ROSTER_PATH}. Exécutez d'abord "python3 scripts/fetch_roster.py".`
+      `Roster file not found: ${ROSTER_PATH}. Run "python3 scripts/fetch_roster.py" first.`
     );
   }
   const raw = fs.readFileSync(ROSTER_PATH, 'utf-8');

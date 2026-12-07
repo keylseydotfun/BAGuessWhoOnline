@@ -1,11 +1,16 @@
+export type Language = 'en' | 'ja';
+
 export interface Character {
   id: string;
   name: string;
+  display_name_jp: string;
   short_name: string;
   family_name: string;
   school: string;
+  school_jp: string;
   affiliation: string;
   club_name: string | null;
+  club_name_jp: string | null;
   age: string | null;
   height: string | null;
   birthday: string | null;
@@ -16,6 +21,7 @@ export interface Character {
   is_collab: boolean;
   enabled: boolean;
   sprite: string;
+  avatar: string;
   sprite_width: number;
   sprite_height: number;
   aspect_ratio: number;
@@ -27,6 +33,7 @@ export interface Character {
 export interface SchoolMeta {
   id: string;
   label: string;
+  label_jp: string;
   logo: string;
   count: number;
 }
@@ -55,12 +62,13 @@ export interface WrongGuessEvent {
   guesserName: string;
   characterId: string;
   characterName: string;
+  characterNameJp?: string;
   timestamp: number;
 }
 
 export interface RulesChangedAlert {
   id: string;
-  message: string;
+  hostName: string;
   timestamp: number;
 }
 
@@ -68,6 +76,9 @@ export interface ChatMessage {
   id: string;
   senderId: string;
   senderName: string;
+  senderAvatarId?: string;
+  msgKey?: string;
+  msgParams?: Record<string, string | number>;
   text: string;
   system?: boolean;
   timestamp: number;
@@ -76,6 +87,7 @@ export interface ChatMessage {
 export interface MeState {
   id: string;
   name: string;
+  avatarId: string;
   isHost: boolean;
   ready: boolean;
   connected: boolean;
@@ -90,6 +102,7 @@ export interface MeState {
 export interface OpponentState {
   id: string;
   name: string;
+  avatarId: string;
   isHost: boolean;
   ready: boolean;
   connected: boolean;
@@ -125,4 +138,15 @@ export interface RoomState {
   result: GameResult | null;
   me: MeState;
   opponent: OpponentState | null;
+}
+
+export interface SocketError {
+  code?: string;
+  params?: Record<string, string | number>;
+  message: string;
+}
+
+export interface LocalProfile {
+  nickname: string;
+  avatarId: string;
 }

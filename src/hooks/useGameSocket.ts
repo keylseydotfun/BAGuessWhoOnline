@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { RoomOptions, RoomState } from '../types';
-import { setRoomCodeInUrl, wsUrl } from '../utils/paths';
+import type { RoomOptions, RoomState, SocketError } from '../types';
+import { getRoomCodeFromUrl, setRoomCodeInUrl, wsUrl } from '../utils/paths';
 
 const SESSION_KEY = 'ba_gw_session_v1';
 
@@ -37,7 +37,7 @@ function saveSession(session: SavedSession | null): void {
 export function useGameSocket() {
   const [connected, setConnected] = useState(false);
   const [roomState, setRoomState] = useState<RoomState | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorInfo, setErrorInfo] = useState<SocketError | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -45,7 +45,7 @@ export function useGameSocket() {
   const intentionalCloseRef = useRef(false);
   const pendingActionRef = useRef<Record<string, unknown> | null>(null);
 
-  const clearError = useCallback(() => setErrorMessage(null), []);
+  const clearError = useCallback(() => setErrorInfo(null), []);
 
   const sendRaw = useCallback((payload: Record<string, unknown>) => {
     const ws = wsRef.current;
@@ -57,7 +57,11 @@ export function useGameSocket() {
   }, []);
 
   const connect = useCallback(() => {
-    if (wsRef.current && (wsRef.current.readyState === WebSocket.OPEN || wsRef.current.readyState === WebSocket.CONNECTING)) {
+    if (
+      wsRef.current &&
+      (wsRef.current.readyState === WebSocket.OPEN ||
+        wsRef.current.readyState === WebSocket.CONNECTING)
+    ) {
       return;
     }
 
@@ -69,7 +73,9 @@ export function useGameSocket() {
       setReconnecting(false);
 
       const saved = loadSession();
-      if (saved) {
+      const urlRoom = getRoomCodeFromUrl();
+      // Only auto-reconnect to tab's sessionStorage room if URL matches or has no ?room override
+      if (saved && (!urlRoom || urlRoom === saved.roomCode)) {
         socket.send(
           JSON.stringify({
             type: 'reconnect',
@@ -77,9 +83,14 @@ export function useGameSocket() {
             token: saved.token,
           })
         );
-      } else if (pendingActionRef.current) {
-        socket.send(JSON.stringify(pendingActionRef.current));
-        pendingActionRef.current = null;
+      } else {
+        if (saved && urlRoom && urlRoom !== saved.roomCode) {
+          saveSession(null);
+        }
+        if (pendingActionRef.current) {
+          socket.send(JSON.stringify(pendingActionRef.current));
+          pendingActionRef.current = null;
+        }
       }
     };
 
@@ -98,15 +109,23 @@ export function useGameSocket() {
           playerId: msg.playerId,
         });
         setRoomCodeInUrl(msg.roomCode);
-        setErrorMessage(null);
+        setErrorInfo(null);
       } else if (msg.type === 'room_state') {
         setRoomState(msg.state);
       } else if (msg.type === 'reconnect_failed') {
         saveSession(null);
         setRoomState(null);
-        setErrorMessage(msg.message || 'Impossible de reprendre la session.');
+        setErrorInfo({
+          code: msg.code,
+          params: msg.params,
+          message: msg.message || 'Could not restore session.',
+        });
       } else if (msg.type === 'error') {
-        setErrorMessage(msg.message || 'Une erreur est survenue.');
+        setErrorInfo({
+          code: msg.code,
+          params: msg.params,
+          message: msg.message || 'An error occurred.',
+        });
       }
     };
 
@@ -139,17 +158,17 @@ export function useGameSocket() {
   }, [connect]);
 
   const createRoom = useCallback(
-    (name: string) => {
+    (name: string, avatarId: string) => {
       saveSession(null);
-      sendRaw({ type: 'create_room', name });
+      sendRaw({ type: 'create_room', name, avatarId });
     },
     [sendRaw]
   );
 
   const joinRoom = useCallback(
-    (roomCode: string, name: string) => {
+    (roomCode: string, name: string, avatarId: string) => {
       saveSession(null);
-      sendRaw({ type: 'join_room', roomCode: roomCode.trim().toUpperCase(), name });
+      sendRaw({ type: 'join_room', roomCode: roomCode.trim().toUpperCase(), name, avatarId });
     },
     [sendRaw]
   );
@@ -161,8 +180,8 @@ export function useGameSocket() {
     setRoomCodeInUrl(null);
   }, [sendRaw]);
 
-  const updateName = useCallback(
-    (name: string) => sendRaw({ type: 'update_name', name }),
+  const updateProfile = useCallback(
+    (name: string, avatarId: string) => sendRaw({ type: 'update_profile', name, avatarId }),
     [sendRaw]
   );
 
@@ -202,12 +221,12 @@ export function useGameSocket() {
     connected,
     reconnecting,
     roomState,
-    errorMessage,
+    errorInfo,
     clearError,
     createRoom,
     joinRoom,
     leaveRoom,
-    updateName,
+    updateProfile,
     updateOptions,
     toggleReady,
     startGame,

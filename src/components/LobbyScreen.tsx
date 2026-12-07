@@ -16,21 +16,25 @@ import {
   Lock,
   BellRing,
   X,
+  Pencil,
 } from 'lucide-react';
-import type { RoomOptions, RoomState, RosterData } from '../types';
+import type { LocalProfile, RoomOptions, RoomState, RosterData } from '../types';
+import { useLanguage } from '../i18n/LanguageContext';
 import { assetUrl, getRoomCodeFromUrl, inviteUrl } from '../utils/paths';
-
-const NICKNAME_STORAGE_KEY = 'ba_gw_nickname_v1';
+import { resolveAvatarSrc } from '../utils/profile';
+import { LanguageSwitch } from './LanguageSwitch';
+import { ProfilePickerModal } from './ProfilePickerModal';
 
 interface LobbyScreenProps {
   roster: RosterData;
   roomState: RoomState | null;
+  profile: LocalProfile;
   connected: boolean;
   reconnecting: boolean;
-  onCreateRoom: (name: string) => void;
-  onJoinRoom: (code: string, name: string) => void;
+  onSaveProfile: (name: string, avatarId: string) => void;
+  onCreateRoom: (name: string, avatarId: string) => void;
+  onJoinRoom: (code: string, name: string, avatarId: string) => void;
   onLeaveRoom: () => void;
-  onUpdateName: (name: string) => void;
   onUpdateOptions: (opts: Partial<RoomOptions>) => void;
   onToggleReady: () => void;
   onStartGame: () => void;
@@ -41,38 +45,24 @@ interface LobbyScreenProps {
 export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   roster,
   roomState,
+  profile,
   connected,
   reconnecting,
+  onSaveProfile,
   onCreateRoom,
   onJoinRoom,
   onLeaveRoom,
-  onUpdateName,
   onUpdateOptions,
   onToggleReady,
   onStartGame,
   onOpenChat,
   unreadChat,
 }) => {
-  const [nickname, setNickname] = useState<string>(() => {
-    try {
-      return localStorage.getItem(NICKNAME_STORAGE_KEY) || '';
-    } catch {
-      return '';
-    }
-  });
+  const { t } = useLanguage();
   const [joinCode, setJoinCode] = useState<string>(() => getRoomCodeFromUrl() || '');
   const [copied, setCopied] = useState(false);
   const [dismissedAlertId, setDismissedAlertId] = useState<string | null>(null);
-
-  useEffect(() => {
-    try {
-      if (nickname.trim()) {
-        localStorage.setItem(NICKNAME_STORAGE_KEY, nickname.trim());
-      }
-    } catch {
-      // ignore
-    }
-  }, [nickname]);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
 
   const rulesAlert = roomState?.rulesChangedAlert ?? null;
   useEffect(() => {
@@ -90,94 +80,102 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2200);
     } catch {
-      window.prompt('Lien d’invitation :', inviteUrl(roomState.roomCode));
+      window.prompt('Invite URL:', inviteUrl(roomState.roomCode));
     }
   };
 
   // HOME SCREEN
   if (!roomState) {
-    const cleanName = nickname.trim() || 'Sensei';
+    const cleanName = profile.nickname.trim() || t('defaultName');
+    const avatarId = profile.avatarId || 'schale';
     const hasInviteCode = Boolean(joinCode.trim());
 
     return (
       <div className="home-layout">
         <div className="ba-diagonal-accent" aria-hidden="true" />
 
+        <div className="home-top-lang">
+          <LanguageSwitch />
+        </div>
+
         <header className="home-hero">
           <div className="schale-badge">
             <img src={assetUrl(roster.schale_logo)} alt="SCHALE" className="schale-badge-logo" />
-            <span>SCHALE • DUEL 1v1</span>
+            <span>{t('schaleBadge')}</span>
           </div>
           <h1>
             BLUE ARCHIVE <span>GUESS WHO</span>
           </h1>
-          <p className="home-subtitle">
-            Le Qui est-ce multijoueur entre amis —{' '}
-            <strong className="tabular">{roster.total}</strong> élèves et PNJ de Kivotos prêts sur
-            le plateau !
-          </p>
+          <p className="home-subtitle">{t('appSubtitle', { count: roster.total })}</p>
         </header>
 
         <main className="home-card ba-panel">
           <div className="ba-panel-header">
-            <span className="panel-title-inline">Bienvenue, Sensei !</span>
+            <span className="panel-title-inline">{t('welcomeTitle')}</span>
             <div className="connection-pill-row">
               <span className={`conn-dot ${connected ? 'is-online' : 'is-offline'}`} />
               <span className="conn-label">
                 {connected
-                  ? 'Serveur en ligne'
+                  ? t('serverOnline')
                   : reconnecting
-                    ? 'Reconnexion...'
-                    : 'Connexion...'}
+                    ? t('serverReconnecting')
+                    : t('serverConnecting')}
               </span>
             </div>
           </div>
 
           <div className="home-card-body">
-            <div className="form-group">
-              <label htmlFor="nickname-input">Ton pseudo</label>
-              <input
-                id="nickname-input"
-                type="text"
-                maxLength={24}
-                placeholder="Ex. Sensei, Arona..."
-                value={nickname}
-                onChange={(e) => setNickname(e.target.value)}
-              />
+            {/* Local Profile Card */}
+            <div className="home-profile-bar">
+              <div className="home-profile-left">
+                <div className={`player-avatar-img ${avatarId === 'schale' ? 'is-schale' : ''}`}>
+                  <img src={resolveAvatarSrc(avatarId, roster)} alt={cleanName} />
+                </div>
+                <div>
+                  <span className="profile-bar-label">{t('yourProfile')}</span>
+                  <strong className="profile-bar-name">{cleanName}</strong>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn-game btn-game-white btn-sm"
+                onClick={() => setProfileModalOpen(true)}
+              >
+                <Pencil size={14} />
+                <span>{t('editProfile')}</span>
+              </button>
             </div>
 
             <div className="home-actions-split">
               <section className="home-action-box">
-                <div className="action-box-tag">NOUVEAU SALON</div>
-                <h2>Créer une partie</h2>
-                <p>
-                  Ouvre un salon privé 1v1, invite ton adversaire et choisis tes règles de jeu.
-                </p>
+                <div className="action-box-tag">{t('newRoomTag')}</div>
+                <h2>{t('createRoomTitle')}</h2>
+                <p>{t('createRoomDesc')}</p>
                 <button
                   type="button"
                   className="btn-game btn-game-yellow btn-lg btn-block"
                   disabled={!connected}
-                  onClick={() => onCreateRoom(cleanName)}
+                  onClick={() => onCreateRoom(cleanName, avatarId)}
                 >
                   <Sparkles size={18} />
-                  <span>Créer une partie 1v1</span>
+                  <span>{t('createRoomBtn')}</span>
                 </button>
               </section>
 
               <div className="home-divider">
-                <span>VS</span>
+                <span>{t('vs')}</span>
               </div>
 
               <section className="home-action-box">
-                <div className="action-box-tag">INVITATION</div>
-                <h2>Rejoindre une partie</h2>
-                <p>Entre le code à 6 caractères partagé par ton ami pour entrer dans le salon.</p>
+                <div className="action-box-tag">{t('inviteTag')}</div>
+                <h2>{t('joinRoomTitle')}</h2>
+                <p>{t('joinRoomDesc')}</p>
                 <form
                   className="join-form"
                   onSubmit={(e) => {
                     e.preventDefault();
                     if (joinCode.trim().length >= 4 && connected) {
-                      onJoinRoom(joinCode.trim(), cleanName);
+                      onJoinRoom(joinCode.trim(), cleanName, avatarId);
                     }
                   }}
                 >
@@ -185,7 +183,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     type="text"
                     className="code-input tabular"
                     maxLength={8}
-                    placeholder="CODE"
+                    placeholder={t('codePlaceholder')}
                     value={joinCode}
                     onChange={(e) =>
                       setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))
@@ -196,7 +194,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     className={`btn-game btn-lg ${hasInviteCode ? 'btn-game-yellow' : 'btn-game-cyan'}`}
                     disabled={!connected || joinCode.trim().length < 4}
                   >
-                    <span>Rejoindre</span>
+                    <span>{t('joinBtn')}</span>
                   </button>
                 </form>
               </section>
@@ -205,17 +203,26 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         </main>
 
         <footer className="home-footer">
-          <span>{roster.schools.length} académies &amp; factions</span>
+          <span>{t('footerSchools', { count: roster.schools.length })}</span>
           <span>•</span>
-          <span>Clic gauche : retourner</span>
+          <span>{t('footerLeftClick')}</span>
           <span>•</span>
-          <span>Clic droit / 🔍 : fiche complète</span>
+          <span>{t('footerRightClick')}</span>
         </footer>
+
+        <ProfilePickerModal
+          open={profileModalOpen}
+          roster={roster}
+          initialNickname={profile.nickname}
+          initialAvatarId={profile.avatarId}
+          onSave={onSaveProfile}
+          onClose={() => setProfileModalOpen(false)}
+        />
       </div>
     );
   }
 
-  // MATCH PREPARATION LOBBY
+  // MATCH PREPARATION LOBBY (Names and avatars strictly sourced from roomState!)
   const { me, opponent, options, activeCount, roomCode } = roomState;
   const isHost = me.isHost;
   const opponentConnected = Boolean(opponent && opponent.connected);
@@ -227,12 +234,12 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
     !isHost && !me.ready && rulesAlert && rulesAlert.id !== dismissedAlertId;
 
   const readyStatusMessage = !opponent
-    ? 'En attente d’un second joueur (1/2 connecté)'
+    ? t('gateNeedOpponent')
     : !opponent.connected
-      ? `${opponent.name} est déconnecté — reconnexion attendue`
+      ? t('gateOppDisconnected', { name: opponent.name })
       : readyCount < 2
-        ? `En attente que tous les joueurs soient prêts (${readyCount}/2)`
-        : 'Tous les joueurs sont prêts (2/2) — On peut lancer !';
+        ? t('gateWaitingReady', { count: readyCount })
+        : t('gateAllReady');
 
   return (
     <div className="lobby-layout">
@@ -242,19 +249,20 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             <img src={assetUrl(roster.schale_logo)} alt="SCHALE" />
           </div>
           <div>
-            <strong>Blue Archive • Guess Who</strong>
-            <span className="lobby-phase-tag">Salon de jeu 1v1</span>
+            <strong>{t('appTitle')}</strong>
+            <span className="lobby-phase-tag">{t('lobbySubtitle')}</span>
           </div>
         </div>
 
         <div className="lobby-topbar-actions">
+          <LanguageSwitch />
           <div className="topbar-room-chip tabular">
-            <span>Salon</span>
+            <span>{t('roomLabel')}</span>
             <strong>{roomCode}</strong>
           </div>
           <button type="button" className="btn-game btn-game-dark btn-sm" onClick={onOpenChat}>
             <MessageSquare size={15} />
-            <span>Chat</span>
+            <span>{t('chatBtn')}</span>
             {unreadChat > 0 && <span className="unread-pill">{unreadChat}</span>}
           </button>
           <button
@@ -263,7 +271,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             onClick={onLeaveRoom}
           >
             <LogOut size={15} />
-            <span>Quitter</span>
+            <span>{t('leaveBtn')}</span>
           </button>
         </div>
       </header>
@@ -271,12 +279,12 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
       {showRulesChangedBanner && rulesAlert && (
         <div className="rules-changed-alert" role="status">
           <BellRing size={18} />
-          <span>{rulesAlert.message}</span>
+          <span>{t('rulesChangedBanner', { hostName: rulesAlert.hostName })}</span>
           <button
             type="button"
             className="banner-dismiss-btn"
             onClick={() => setDismissedAlertId(rulesAlert.id)}
-            aria-label="Fermer l’alerte"
+            aria-label={t('close')}
           >
             <X size={15} />
           </button>
@@ -289,90 +297,91 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           <div className="ba-panel-header">
             <div className="panel-title-inline">
               <Users size={16} />
-              <span>Joueurs ({opponent ? '2/2' : '1/2'})</span>
+              <span>{t('playersHeader', { count: opponent ? 2 : 1 })}</span>
             </div>
             <span className={`ready-summary-tag ${allReady ? 'is-ok' : ''}`}>
-              Prêts {readyCount}/2
+              {t('readyCounter', { count: readyCount })}
             </span>
           </div>
 
           <div className="ba-panel-body">
             <div className="room-code-banner">
               <div>
-                <span className="eyebrow">CODE DU SALON</span>
+                <span className="eyebrow">{t('roomCodeEyebrow')}</span>
                 <div className="room-code-value tabular">{roomCode}</div>
               </div>
               <button type="button" className="btn-game btn-game-cyan" onClick={handleCopyInvite}>
                 {copied ? <Check size={16} /> : <Copy size={16} />}
-                <span>{copied ? 'Lien copié !' : 'Copier le lien'}</span>
+                <span>{copied ? t('linkCopied') : t('copyLink')}</span>
               </button>
             </div>
 
             <div className="vs-stage">
-              {/* ME */}
+              {/* ME (strictly from server state `me`) */}
               <div className={`player-slot ${me.ready ? 'is-ready' : ''}`}>
-                <div className="player-avatar">{me.name.slice(0, 1).toUpperCase()}</div>
+                <div
+                  className={`player-avatar-img ${me.avatarId === 'schale' ? 'is-schale' : ''}`}
+                >
+                  <img src={resolveAvatarSrc(me.avatarId, roster)} alt={me.name} />
+                </div>
                 <div className="player-meta">
-                  <div className="player-name-edit">
-                    <input
-                      type="text"
-                      maxLength={24}
-                      value={nickname || me.name}
-                      onChange={(e) => setNickname(e.target.value)}
-                      onBlur={() => {
-                        const clean = nickname.trim();
-                        if (clean && clean !== me.name) onUpdateName(clean);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-                      }}
-                      aria-label="Modifier votre pseudo"
-                    />
-                    {me.isHost && <span className="role-badge">Hôte</span>}
-                    <span className="role-badge you-badge">Vous</span>
+                  <div className="player-name-row">
+                    <strong>{me.name}</strong>
+                    {me.isHost && <span className="role-badge">{t('hostBadge')}</span>}
+                    <span className="role-badge you-badge">{t('youBadge')}</span>
+                    <button
+                      type="button"
+                      className="btn-edit-inline"
+                      onClick={() => setProfileModalOpen(true)}
+                      title={t('editProfile')}
+                      aria-label={t('editProfile')}
+                    >
+                      <Pencil size={12} />
+                    </button>
                   </div>
-                  <span className="player-substatus">Connecté</span>
+                  <span className="player-substatus">{t('connectedLabel')}</span>
                 </div>
                 <span className={`ready-chip ${me.ready ? 'is-ready' : ''}`}>
-                  {me.ready ? 'Prêt !' : 'En attente'}
+                  {me.ready ? t('readyBadge') : t('waitingBadge')}
                 </span>
               </div>
 
               <div className="vs-bar">
-                <span className="vs-diamond">VS</span>
+                <span className="vs-diamond">{t('vs')}</span>
               </div>
 
-              {/* OPPONENT */}
+              {/* OPPONENT (strictly from server state `opponent`) */}
               {opponent ? (
                 <div
                   className={`player-slot ${opponent.ready && opponent.connected ? 'is-ready' : ''}`}
                 >
-                  <div className="player-avatar is-opp">
-                    {opponent.name.slice(0, 1).toUpperCase()}
+                  <div
+                    className={`player-avatar-img ${opponent.avatarId === 'schale' ? 'is-schale' : ''}`}
+                  >
+                    <img src={resolveAvatarSrc(opponent.avatarId, roster)} alt={opponent.name} />
                   </div>
                   <div className="player-meta">
                     <div className="player-name-row">
                       <strong>{opponent.name}</strong>
-                      {opponent.isHost && <span className="role-badge">Hôte</span>}
+                      {opponent.isHost && <span className="role-badge">{t('hostBadge')}</span>}
                     </div>
                     <span className={`player-substatus ${opponent.connected ? '' : 'is-warn'}`}>
-                      {opponent.connected ? 'Connecté' : 'Déconnecté (reconnexion en cours...)'}
+                      {opponent.connected ? t('connectedLabel') : t('disconnectedWait')}
                     </span>
                   </div>
                   <span
                     className={`ready-chip ${opponent.ready && opponent.connected ? 'is-ready' : ''}`}
                   >
-                    {opponent.ready && opponent.connected ? 'Prêt !' : 'En attente'}
+                    {opponent.ready && opponent.connected ? t('readyBadge') : t('waitingBadge')}
                   </span>
                 </div>
               ) : (
                 <div className="player-slot is-empty">
                   <div className="player-avatar is-empty">?</div>
                   <div className="player-meta">
-                    <strong>En attente d’un adversaire...</strong>
+                    <strong>{t('waitingOpponent')}</strong>
                     <span className="player-substatus">
-                      Partage le lien d’invitation ou le code{' '}
-                      <code className="tabular">{roomCode}</code>.
+                      {t('shareCodeHint', { code: roomCode })}
                     </span>
                   </div>
                 </div>
@@ -391,7 +400,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 onClick={onToggleReady}
               >
                 <ShieldCheck size={18} />
-                <span>{me.ready ? 'Prêt ✓ (annuler)' : 'Je suis prêt !'}</span>
+                <span>{me.ready ? t('readyCancelBtn') : t('readyBtn')}</span>
               </button>
 
               {isHost ? (
@@ -403,43 +412,41 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   onClick={onStartGame}
                 >
                   <Play size={18} />
-                  <span>Lancer la partie</span>
+                  <span>{t('startMatchBtn')}</span>
                 </button>
               ) : (
                 <div className="waiting-host-note">
-                  {allReady
-                    ? 'Tout le monde est prêt — l’hôte peut lancer !'
-                    : 'Clique sur « Je suis prêt ! » pour valider les règles.'}
+                  {allReady ? t('hostCanStartHint') : t('clickReadyHint')}
                 </div>
               )}
             </div>
           </div>
         </section>
 
-        {/* RIGHT: Rules & Roster Options */}
+        {/* RIGHT: Match Rules */}
         <section className="ba-panel lobby-options-panel">
           <div className="ba-panel-header">
             <div className="panel-title-inline">
               <Sliders size={16} />
-              <span>Règles de la partie</span>
+              <span>{t('rulesHeader')}</span>
             </div>
-            {!isHost && <span className="readonly-pill">Réglé par l’hôte</span>}
+            {!isHost && <span className="readonly-pill">{t('hostConfigured')}</span>}
           </div>
 
           <div className="ba-panel-body">
             <div className="roster-counter-card">
               <div className="roster-counter-number tabular">{activeCount}</div>
               <div>
-                <strong>Personnages sur le plateau</strong>
-                <p>Mis à jour en direct chez les deux joueurs</p>
+                <strong>{t('activeCharsTitle')}</strong>
+                <p>{t('activeCharsSync')}</p>
               </div>
             </div>
 
             <div className="option-list">
               <label className={`option-row ${!isHost ? 'is-readonly' : ''}`}>
                 <div className="option-text">
-                  <strong>Inclure les PNJ (femmes uniquement)</strong>
-                  <span>Arona, Plana, Rin, Yume, Akira, Suou, Beatrice, etc.</span>
+                  <strong>{t('optNpcTitle')}</strong>
+                  <span>{t('optNpcDesc')}</span>
                 </div>
                 <input
                   type="checkbox"
@@ -452,8 +459,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
               <label className={`option-row ${!isHost ? 'is-readonly' : ''}`}>
                 <div className="option-text">
-                  <strong>Inclure les personnages JP uniquement</strong>
-                  <span>Élèves sorties au Japon mais pas encore sur Global.</span>
+                  <strong>{t('optJpTitle')}</strong>
+                  <span>{t('optJpDesc')}</span>
                 </div>
                 <input
                   type="checkbox"
@@ -466,8 +473,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
               <label className={`option-row ${!isHost ? 'is-readonly' : ''}`}>
                 <div className="option-text">
-                  <strong>Inclure les collaborations</strong>
-                  <span>Hatsune Miku et les personnages Railgun (Tokiwadai / Sakugawa).</span>
+                  <strong>{t('optCollabTitle')}</strong>
+                  <span>{t('optCollabDesc')}</span>
                 </div>
                 <input
                   type="checkbox"
@@ -480,8 +487,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
               <div className="option-block">
                 <div className="option-text">
-                  <strong>Choix de la carte secrète</strong>
-                  <span>Tirage aléatoire ou sélection secrète libre sur le plateau.</span>
+                  <strong>{t('optSecretTitle')}</strong>
+                  <span>{t('optSecretDesc')}</span>
                 </div>
                 <div className="segmented-control">
                   <button
@@ -491,7 +498,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     onClick={() => onUpdateOptions({ secretMode: 'random' })}
                   >
                     <Shuffle size={14} />
-                    <span>Aléatoire</span>
+                    <span>{t('secretRandom')}</span>
                   </button>
                   <button
                     type="button"
@@ -500,18 +507,18 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     onClick={() => onUpdateOptions({ secretMode: 'manual' })}
                   >
                     <Hand size={14} />
-                    <span>Choix libre</span>
+                    <span>{t('secretManual')}</span>
                   </button>
                 </div>
               </div>
 
               <div className="option-block">
                 <div className="option-text">
-                  <strong>Règle en cas de mauvaise réponse</strong>
+                  <strong>{t('optGuessModeTitle')}</strong>
                   <span>
                     {options.guessMode === 'sudden_death'
-                      ? 'Mort subite : la première erreur fait perdre la partie.'
-                      : 'Jusqu’à trouver : une erreur élimine la carte tentée et passe le tour.'}
+                      ? t('optGuessModeSudden')
+                      : t('optGuessModeUntil')}
                   </span>
                 </div>
                 <div className="segmented-control">
@@ -522,7 +529,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     onClick={() => onUpdateOptions({ guessMode: 'sudden_death' })}
                   >
                     <Skull size={14} />
-                    <span>Mort subite</span>
+                    <span>{t('guessModeSudden')}</span>
                   </button>
                   <button
                     type="button"
@@ -531,7 +538,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     onClick={() => onUpdateOptions({ guessMode: 'until_found' })}
                   >
                     <Repeat size={14} />
-                    <span>Jusqu’à trouver</span>
+                    <span>{t('guessModeUntil')}</span>
                   </button>
                 </div>
               </div>
@@ -539,6 +546,15 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           </div>
         </section>
       </main>
+
+      <ProfilePickerModal
+        open={profileModalOpen}
+        roster={roster}
+        initialNickname={me.name}
+        initialAvatarId={me.avatarId}
+        onSave={onSaveProfile}
+        onClose={() => setProfileModalOpen(false)}
+      />
     </div>
   );
 };

@@ -1,15 +1,19 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, X } from 'lucide-react';
-import type { RosterData } from './types';
+import type { LocalProfile, RosterData } from './types';
+import { useLanguage } from './i18n/LanguageContext';
 import { apiUrl } from './utils/paths';
+import { loadLocalProfile, saveLocalProfile } from './utils/profile';
 import { useGameSocket } from './hooks/useGameSocket';
 import { LobbyScreen } from './components/LobbyScreen';
 import { GameBoard } from './components/GameBoard';
 import { ChatDrawer } from './components/ChatDrawer';
 
 export const App: React.FC = () => {
+  const { t, formatError } = useLanguage();
   const [roster, setRoster] = useState<RosterData | null>(null);
   const [rosterError, setRosterError] = useState<string | null>(null);
+  const [profile, setProfile] = useState<LocalProfile>(() => loadLocalProfile());
   const [chatOpen, setChatOpen] = useState(false);
   const [unreadChat, setUnreadChat] = useState(0);
   const lastSeenChatCountRef = useRef(0);
@@ -28,15 +32,25 @@ export const App: React.FC = () => {
       })
       .catch((err) => {
         if (active) {
-          setRosterError(
-            `Impossible de charger le roster (${err instanceof Error ? err.message : 'erreur réseau'}).`
-          );
+          setRosterError(err instanceof Error ? err.message : 'Network error');
         }
       });
     return () => {
       active = false;
     };
   }, []);
+
+  const handleSaveProfile = useCallback(
+    (name: string, avatarId: string) => {
+      const next: LocalProfile = { nickname: name, avatarId };
+      setProfile(next);
+      saveLocalProfile(next);
+      if (socket.roomState) {
+        socket.updateProfile(name, avatarId);
+      }
+    },
+    [socket]
+  );
 
   // Track unread chat messages when drawer is collapsed
   const chatMessages = socket.roomState?.chat || [];
@@ -66,14 +80,14 @@ export const App: React.FC = () => {
       <div className="splash-screen">
         <div className="splash-card">
           <AlertCircle size={32} className="danger-icon" />
-          <h2>Erreur de chargement</h2>
+          <h2>{t('loadErrorTitle')}</h2>
           <p>{rosterError}</p>
           <button
             type="button"
             className="btn btn-primary"
             onClick={() => window.location.reload()}
           >
-            Réessayer
+            {t('retry')}
           </button>
         </div>
       </div>
@@ -84,7 +98,7 @@ export const App: React.FC = () => {
     return (
       <div className="splash-screen">
         <div className="splash-loader" />
-        <p>Chargement du dossier SCHALE...</p>
+        <p>{t('loadingRoster')}</p>
       </div>
     );
   }
@@ -97,11 +111,17 @@ export const App: React.FC = () => {
 
   return (
     <div className="app-root">
-      {socket.errorMessage && (
+      {socket.errorInfo && (
         <div className="toast-error" role="alert">
           <AlertCircle size={18} />
-          <span>{socket.errorMessage}</span>
-          <button type="button" onClick={socket.clearError} aria-label="Fermer">
+          <span>
+            {formatError(
+              socket.errorInfo.code,
+              socket.errorInfo.params,
+              socket.errorInfo.message
+            )}
+          </span>
+          <button type="button" onClick={socket.clearError} aria-label={t('close')}>
             <X size={16} />
           </button>
         </div>
@@ -111,12 +131,13 @@ export const App: React.FC = () => {
         <LobbyScreen
           roster={roster}
           roomState={socket.roomState}
+          profile={profile}
           connected={socket.connected}
           reconnecting={socket.reconnecting}
+          onSaveProfile={handleSaveProfile}
           onCreateRoom={socket.createRoom}
           onJoinRoom={socket.joinRoom}
           onLeaveRoom={socket.leaveRoom}
-          onUpdateName={socket.updateName}
           onUpdateOptions={socket.updateOptions}
           onToggleReady={socket.toggleReady}
           onStartGame={socket.startGame}
@@ -129,9 +150,7 @@ export const App: React.FC = () => {
           roomState={socket.roomState!}
           unreadChat={unreadChat}
           onPickSecret={socket.pickSecret}
-          onToggleCard={socket.toggleCard}
           onSetEliminatedIds={socket.setEliminatedIds}
-          onResetEliminations={socket.resetEliminations}
           onEndTurn={socket.endTurn}
           onMakeGuess={socket.makeGuess}
           onRequestRematch={socket.requestRematch}
@@ -146,6 +165,7 @@ export const App: React.FC = () => {
           open={chatOpen}
           messages={socket.roomState.chat}
           myId={socket.roomState.me.id}
+          roster={roster}
           onSend={socket.sendChat}
           onClose={() => setChatOpen(false)}
         />
