@@ -19,11 +19,13 @@ import {
   Sparkles,
   Crosshair,
   ShieldAlert,
+  Maximize2,
 } from 'lucide-react';
 import type { Character, RoomPhase, SchoolMeta } from '../types';
 import { useLanguage } from '../i18n/LanguageContext';
 import { assetUrl } from '../utils/paths';
 import { getSchoolTheme } from '../utils/schoolThemes';
+import { ImageLightbox } from './ImageLightbox';
 import {
   formatAgeLocalized,
   formatBirthdayLocalized,
@@ -73,6 +75,7 @@ interface CharacterDetailSidebarProps {
   onEliminateBatch: (ids: string[]) => void;
   onUndo: () => void;
   onResetAll: () => void;
+  onLightboxOpenChange?: (open: boolean) => void;
 }
 
 type AutoTab = 'school' | 'club' | 'weapon' | 'alts' | 'age' | 'height' | 'jp' | 'gl';
@@ -102,8 +105,10 @@ export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
   onEliminateBatch,
   onUndo,
   onResetAll,
+  onLightboxOpenChange,
 }) => {
   const { lang, t } = useLanguage();
+  const [lightboxOpen, setLightboxOpen] = useState(false);
   const [autoOpen, setAutoOpen] = useState(true);
   const [autoTab, setAutoTab] = useState<AutoTab>('school');
   const [selectedSchool, setSelectedSchool] = useState<string>('');
@@ -319,6 +324,16 @@ export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
 
   const showMaskedSecret = isViewingOwnSecret && secretHidden;
 
+  useEffect(() => {
+    if (showMaskedSecret || !character) {
+      setLightboxOpen(false);
+    }
+  }, [character, showMaskedSecret]);
+
+  useEffect(() => {
+    onLightboxOpenChange?.(lightboxOpen);
+  }, [lightboxOpen, onLightboxOpenChange]);
+
   return (
     <>
       {mobileOpen && <div className="sidebar-mobile-backdrop" onClick={onCloseMobile} />}
@@ -462,7 +477,21 @@ export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
 
                   return (
                     <>
-                      <div className="sidebar-portrait-stage" style={{ background: theme.gradient }}>
+                      <div
+                        className="sidebar-portrait-stage is-zoomable"
+                        style={{ background: theme.gradient }}
+                        role="button"
+                        tabIndex={0}
+                        title={t('enlargeBtn')}
+                        aria-label={`${t('enlargeBtn')} — ${displayName}`}
+                        onClick={() => setLightboxOpen(true)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setLightboxOpen(true);
+                          }
+                        }}
+                      >
                         <div className="ba-card-pattern" style={{ backgroundImage: theme.pattern }} />
                         <img
                           src={assetUrl(schoolLogo)}
@@ -476,6 +505,18 @@ export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
                           className="sidebar-full-sprite"
                           draggable={false}
                         />
+                        <button
+                          type="button"
+                          className="btn-enlarge-portrait"
+                          title={t('enlargeBtn')}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setLightboxOpen(true);
+                          }}
+                        >
+                          <Maximize2 size={12} />
+                          <span>{t('enlargeBtn')}</span>
+                        </button>
                       </div>
 
                       <div className="sidebar-identity">
@@ -1510,6 +1551,13 @@ export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
           )}
         </div>
       </aside>
+
+      <ImageLightbox
+        open={lightboxOpen && !showMaskedSecret && character !== null}
+        character={character}
+        schoolLogo={character ? schoolLogoMap[character.school] || 'assets/logos/NPC.svg' : ''}
+        onClose={() => setLightboxOpen(false)}
+      />
     </>
   );
 };
