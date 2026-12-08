@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Search,
   Eye,
@@ -17,6 +17,7 @@ import {
   AlertTriangle,
   Undo2,
   PanelLeftOpen,
+  SlidersHorizontal,
 } from 'lucide-react';
 import type { Character, RoomState, RosterData } from '../types';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -24,9 +25,15 @@ import { assetUrl } from '../utils/paths';
 import { getSchoolTheme } from '../utils/schoolThemes';
 import { resolveAvatarSrc } from '../utils/profile';
 import {
+  formatWeaponTypeLocalized,
+  getAltTypeDisplayName,
   getCharDisplayName,
+  getClubDisplayName,
   getSchoolDisplayName,
-  matchesCharSearch,
+  matchesBoardFilters,
+  parseAge,
+  parseIsoDate,
+  type BoardDisplayFilters,
 } from '../utils/autoEliminate';
 import { CharacterCard } from './CharacterCard';
 import { CharacterDetailSidebar } from './CharacterDetailSidebar';
@@ -63,12 +70,23 @@ export const GameBoard: React.FC<GameBoardProps> = ({
   onOpenChat,
 }) => {
   const { lang, t } = useLanguage();
+  const layoutRef = useRef<HTMLDivElement>(null);
+  const hudRef = useRef<HTMLElement>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [schoolFilter, setSchoolFilter] = useState('ALL');
+  const [outfitFilter, setOutfitFilter] = useState('ALL');
+  const [clubFilter, setClubFilter] = useState('ALL');
+  const [weaponFilter, setWeaponFilter] = useState('ALL');
+  const [ageFilter, setAgeFilter] = useState('ALL');
+  const [regionFilter, setRegionFilter] = useState('ALL');
+  const [jpYearFilter, setJpYearFilter] = useState('ALL');
+  const [glYearFilter, setGlYearFilter] = useState('ALL');
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [hideEliminated, setHideEliminated] = useState(false);
   const [secretHidden, setSecretHidden] = useState(false);
   const [inspectedCharId, setInspectedCharId] = useState<string | null>(null);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
   const [guessModalOpen, setGuessModalOpen] = useState(false);
   const [pendingManualPickId, setPendingManualPickId] = useState<string | null>(null);
   const [resultDismissed, setResultDismissed] = useState(false);
@@ -92,16 +110,64 @@ export const GameBoard: React.FC<GameBoardProps> = ({
   const isMyTurn = turnPlayerId === me.id;
 
   useEffect(() => {
+    if (phase !== 'playing') {
+      setUndoStack([]);
+      setInspectedCharId(null);
+    }
+    if (phase === 'choosing') {
+      setSearchQuery('');
+      setSchoolFilter('ALL');
+      setOutfitFilter('ALL');
+      setClubFilter('ALL');
+      setWeaponFilter('ALL');
+      setAgeFilter('ALL');
+      setRegionFilter('ALL');
+      setJpYearFilter('ALL');
+      setGlYearFilter('ALL');
+    }
+  }, [phase]);
+
+  // Reset irrelevant filters if room toggles turn off Alts/NPC/JP
+  useEffect(() => {
+    if (!options.includeAlts && (outfitFilter === 'ALTS' || outfitFilter.startsWith('ALT:'))) {
+      setOutfitFilter('ALL');
+    }
+    if (!options.includeNpc) {
+      if (outfitFilter === 'NPC') setOutfitFilter('ALL');
+      if (regionFilter === 'npc') setRegionFilter('ALL');
+    }
+    if (!options.includeJp && regionFilter !== 'ALL') {
+      setRegionFilter('ALL');
+    }
+  }, [options.includeAlts, options.includeJp, options.includeNpc, outfitFilter, regionFilter]);
+
+  // Keep left sticky sidebar height synced to HUD height (1 or 2+ filter lines)
+  useEffect(() => {
+    const hud = hudRef.current;
+    const layout = layoutRef.current;
+    if (!hud || !layout) return;
+
+    const updateHudHeight = () => {
+      layout.style.setProperty('--hud-height', `${Math.ceil(hud.getBoundingClientRect().height)}px`);
+    };
+    updateHudHeight();
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const obs = new ResizeObserver(updateHudHeight);
+      obs.observe(hud);
+      return () => obs.disconnect();
+    }
+    window.addEventListener('resize', updateHudHeight);
+    return () => window.removeEventListener('resize', updateHudHeight);
+  }, []);
+
+  useEffect(() => {
     if (phase === 'finished') {
       setResultDismissed(false);
       setGuessModalOpen(false);
     }
     if (phase !== 'choosing') {
       setPendingManualPickId(null);
-    }
-    if (phase !== 'playing') {
-      setUndoStack([]);
-      setInspectedCharId(null);
     }
   }, [phase]);
 
@@ -141,7 +207,130 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     return roster.schools.filter((s) => present.has(s.id));
   }, [activeCharacters, roster.schools]);
 
-  const filteredBySchool = useMemo(() => {
+  const filterMeta = useMemo(() => {
+    const altTypes = new Map<string, string>();
+    const clubs = new Map<string, string>();
+    const weapons = new Set<string>();
+    const ages = new Set<number>();
+    const jpYears = new Set<string>();
+    const glYears = new Set<string>();
+    let hasNoClub = false;
+    let hasNoWeapon = false;
+    let hasUnknownAge = false;
+    let hasGlUnreleased = false;
+    let hasNpcs = false;
+    let hasAlts = false;
+
+    for (const c of activeCharacters) {
+      if (c.is_npc) hasNpcs = true;
+      if (c.is_alt) {
+        hasAlts = true;
+        if (c.alt_type) {
+          altTypes.set(c.alt_type, getAltTypeDisplayName(c, lang) || c.alt_type);
+        }
+      }
+      if (c.club_name) {
+        clubs.set(c.club_name, getClubDisplayName(c, lang) || c.club_name);
+      } else {
+        hasNoClub = true;
+      }
+      if (c.weapon_type) {
+        weapons.add(c.weapon_type);
+      } else {
+        hasNoWeapon = true;
+      }
+      const parsedAge = parseAge(c.age);
+      if (parsedAge !== null) {
+        ages.add(parsedAge);
+      } else {
+        hasUnknownAge = true;
+      }
+      if (!c.is_npc) {
+        const jpIso = parseIsoDate(c.release_date_jp);
+        if (jpIso) jpYears.add(jpIso.slice(0, 4));
+        const glIso = parseIsoDate(c.release_date_global);
+        if (glIso) {
+          glYears.add(glIso.slice(0, 4));
+        } else {
+          hasGlUnreleased = true;
+        }
+      }
+    }
+
+    const locale = lang === 'ja' ? 'ja' : 'en';
+    return {
+      hasNpcs,
+      hasAlts,
+      altTypeOptions: Array.from(altTypes.entries())
+        .map(([value, label]) => ({ value, label }))
+        .sort((a, b) => a.label.localeCompare(b.label, locale)),
+      clubOptions: Array.from(clubs.entries())
+        .map(([value, label]) => ({ value, label }))
+        .sort((a, b) => a.label.localeCompare(b.label, locale)),
+      hasNoClub,
+      weaponOptions: Array.from(weapons)
+        .sort((a, b) => a.localeCompare(b))
+        .map((value) => ({ value, label: formatWeaponTypeLocalized(value, lang) })),
+      hasNoWeapon,
+      ageOptions: Array.from(ages).sort((a, b) => a - b),
+      hasUnknownAge,
+      jpYearOptions: Array.from(jpYears).sort((a, b) => a.localeCompare(b)),
+      glYearOptions: Array.from(glYears).sort((a, b) => a.localeCompare(b)),
+      hasGlUnreleased,
+    };
+  }, [activeCharacters, lang]);
+
+  const boardFilters: BoardDisplayFilters = useMemo(
+    () => ({
+      searchQuery,
+      schoolFilter,
+      outfitFilter,
+      clubFilter,
+      weaponFilter,
+      ageFilter,
+      regionFilter,
+      jpYearFilter,
+      glYearFilter,
+    }),
+    [
+      ageFilter,
+      clubFilter,
+      glYearFilter,
+      jpYearFilter,
+      outfitFilter,
+      regionFilter,
+      schoolFilter,
+      searchQuery,
+      weaponFilter,
+    ]
+  );
+
+  const activeDropdownFilterCount = [
+    schoolFilter,
+    outfitFilter,
+    clubFilter,
+    weaponFilter,
+    ageFilter,
+    regionFilter,
+    jpYearFilter,
+    glYearFilter,
+  ].filter((v) => v !== 'ALL').length;
+
+  const hasAnyDisplayFilter = activeDropdownFilterCount > 0 || searchQuery.trim() !== '';
+
+  const handleResetDisplayFilters = useCallback(() => {
+    setSearchQuery('');
+    setSchoolFilter('ALL');
+    setOutfitFilter('ALL');
+    setClubFilter('ALL');
+    setWeaponFilter('ALL');
+    setAgeFilter('ALL');
+    setRegionFilter('ALL');
+    setJpYearFilter('ALL');
+    setGlYearFilter('ALL');
+  }, []);
+
+  const { filteredBySchool, visibleCardsCount } = useMemo(() => {
     const groups: Array<{
       schoolId: string;
       label: string;
@@ -150,6 +339,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       remainingInSchool: number;
       totalInSchool: number;
     }> = [];
+    let visibleTotal = 0;
 
     for (const sc of activeSchools) {
       if (schoolFilter !== 'ALL' && sc.id !== schoolFilter) continue;
@@ -158,10 +348,11 @@ export const GameBoard: React.FC<GameBoardProps> = ({
 
       const visible = allInSchool.filter((c) => {
         if (hideEliminated && eliminatedSet.has(c.id)) return false;
-        return matchesCharSearch(c, sc.label, sc.label_jp, searchQuery);
+        return matchesBoardFilters(c, sc.label, sc.label_jp, boardFilters);
       });
 
       if (visible.length > 0) {
+        visibleTotal += visible.length;
         groups.push({
           schoolId: sc.id,
           label: getSchoolDisplayName(sc, lang),
@@ -172,8 +363,8 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         });
       }
     }
-    return groups;
-  }, [activeCharacters, activeSchools, eliminatedSet, hideEliminated, lang, schoolFilter, searchQuery]);
+    return { filteredBySchool: groups, visibleCardsCount: visibleTotal };
+  }, [activeCharacters, activeSchools, boardFilters, eliminatedSet, hideEliminated, lang, schoolFilter]);
 
   const commitEliminatedIds = useCallback(
     (nextIds: string[]) => {
@@ -230,7 +421,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (phase !== 'playing') return;
+      if (phase !== 'playing' || lightboxOpen) return;
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
         const tag = (e.target as HTMLElement | null)?.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
@@ -242,7 +433,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleUndo, phase, undoStack.length]);
+  }, [handleUndo, lightboxOpen, phase, undoStack.length]);
 
   const mySecretChar = me.secretCharacterId ? charMap.get(me.secretCharacterId) || null : null;
 
@@ -309,9 +500,9 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     : '';
 
   return (
-    <div className="game-layout">
+    <div ref={layoutRef} className="game-layout">
       {/* GAMEPLAY HUD */}
-      <header className="game-hud">
+      <header ref={hudRef} className="game-hud">
         <div className="hud-top-row">
           {/* SECRET CARD WIDGET */}
           <div className="secret-widget">
@@ -488,89 +679,245 @@ export const GameBoard: React.FC<GameBoardProps> = ({
 
         {/* FILTER & SEARCH STRIP */}
         <div className="hud-filter-row">
-          <button
-            type="button"
-            className="btn-game btn-game-cyan btn-sm mobile-sidebar-trigger"
-            onClick={() => setMobileSidebarOpen(true)}
-          >
-            <PanelLeftOpen size={15} />
-            <span>{t('sidebarToggleBtn')}</span>
-          </button>
+          <div className="hud-filter-primary">
+            <button
+              type="button"
+              className="btn-game btn-game-cyan btn-sm mobile-sidebar-trigger"
+              onClick={() => setMobileSidebarOpen(true)}
+            >
+              <PanelLeftOpen size={15} />
+              <span>{t('sidebarToggleBtn')}</span>
+            </button>
 
-          <div className="search-input-wrap">
-            <Search size={14} />
-            <input
-              type="text"
-              placeholder={t('searchBoardPlaceholder')}
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                className="clear-search-btn"
-                onClick={() => setSearchQuery('')}
-                aria-label={t('close')}
-              >
-                <X size={14} />
-              </button>
-            )}
-          </div>
-
-          <select
-            className="select-control"
-            value={schoolFilter}
-            onChange={(e) => setSchoolFilter(e.target.value)}
-            aria-label={t('specSchool')}
-          >
-            <option value="ALL">
-              {t('allSchoolsCount', { count: activeSchools.length })}
-            </option>
-            {activeSchools.map((s) => (
-              <option key={s.id} value={s.id}>
-                {getSchoolDisplayName(s, lang)}
-              </option>
-            ))}
-          </select>
-
-          {phase === 'playing' && (
-            <>
-              <label className="checkbox-pill">
-                <input
-                  type="checkbox"
-                  checked={hideEliminated}
-                  onChange={(e) => setHideEliminated(e.target.checked)}
-                />
-                <span>{t('hideEliminated')}</span>
-              </label>
-
-              <button
-                type="button"
-                className="btn-game btn-game-white btn-sm"
-                disabled={undoStack.length === 0}
-                onClick={handleUndo}
-                title={t('undoTooltip')}
-              >
-                <Undo2 size={14} />
-                <span>{t('undoBtn')}</span>
-              </button>
-
-              {me.eliminatedIds.length > 0 && (
+            <div className="search-input-wrap">
+              <Search size={14} />
+              <input
+                type="text"
+                placeholder={t('searchBoardPlaceholder')}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+              {searchQuery && (
                 <button
                   type="button"
-                  className="btn-game btn-game-soft btn-sm"
-                  onClick={handleResetAll}
+                  className="clear-search-btn"
+                  onClick={() => setSearchQuery('')}
+                  aria-label={t('close')}
                 >
-                  <RotateCcw size={13} />
-                  <span>{t('resetAllBtn')}</span>
+                  <X size={14} />
                 </button>
               )}
+            </div>
 
+            <button
+              type="button"
+              className={`btn-game btn-game-white btn-sm mobile-filters-toggle ${
+                mobileFiltersOpen || activeDropdownFilterCount > 0 ? 'is-active' : ''
+              }`}
+              onClick={() => setMobileFiltersOpen((v) => !v)}
+              aria-expanded={mobileFiltersOpen}
+            >
+              <SlidersHorizontal size={14} />
+              <span>{t('filtersBtn')}</span>
+              {activeDropdownFilterCount > 0 && (
+                <span className="filter-badge-count tabular">{activeDropdownFilterCount}</span>
+              )}
+            </button>
+
+            {phase === 'playing' && (
+              <>
+                <label className="checkbox-pill">
+                  <input
+                    type="checkbox"
+                    checked={hideEliminated}
+                    onChange={(e) => setHideEliminated(e.target.checked)}
+                  />
+                  <span>{t('hideEliminated')}</span>
+                </label>
+
+                <button
+                  type="button"
+                  className="btn-game btn-game-white btn-sm"
+                  disabled={undoStack.length === 0}
+                  onClick={handleUndo}
+                  title={t('undoTooltip')}
+                >
+                  <Undo2 size={14} />
+                  <span>{t('undoBtn')}</span>
+                </button>
+
+                {me.eliminatedIds.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn-game btn-game-soft btn-sm"
+                    onClick={handleResetAll}
+                  >
+                    <RotateCcw size={13} />
+                    <span>{t('resetAllBtn')}</span>
+                  </button>
+                )}
+              </>
+            )}
+
+            {(hasAnyDisplayFilter || (phase === 'playing' && hideEliminated)) && (
+              <span className="filter-count-pill tabular">
+                {t('showingCount', {
+                  visible: visibleCardsCount,
+                  total: activeCharacters.length,
+                })}
+              </span>
+            )}
+
+            {hasAnyDisplayFilter && (
+              <button
+                type="button"
+                className="btn-game btn-reset-filters btn-sm"
+                onClick={handleResetDisplayFilters}
+              >
+                <X size={13} />
+                <span>{t('resetFiltersBtn')}</span>
+              </button>
+            )}
+
+            {phase === 'playing' && (
               <span className="hud-mode-tag">
                 {isUntilFound ? t('modePillUntil') : t('modePillSudden')}
               </span>
-            </>
-          )}
+            )}
+          </div>
+
+          <div className={`hud-filter-selects ${mobileFiltersOpen ? 'is-mobile-open' : ''}`}>
+            <select
+              className={`select-control filter-select ${schoolFilter !== 'ALL' ? 'is-active' : ''}`}
+              value={schoolFilter}
+              onChange={(e) => setSchoolFilter(e.target.value)}
+              aria-label={t('specSchool')}
+            >
+              <option value="ALL">
+                {t('allSchoolsCount', { count: activeSchools.length })}
+              </option>
+              {activeSchools.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {getSchoolDisplayName(s, lang)}
+                </option>
+              ))}
+            </select>
+
+            <select
+              className={`select-control filter-select ${outfitFilter !== 'ALL' ? 'is-active' : ''}`}
+              value={outfitFilter}
+              onChange={(e) => setOutfitFilter(e.target.value)}
+              aria-label={t('specOutfit')}
+            >
+              <option value="ALL">{t('filterAllOutfits')}</option>
+              <option value="BASE">{t('outfitBase')}</option>
+              {options.includeAlts && filterMeta.hasAlts && (
+                <>
+                  <option value="ALTS">{t('filterAllAlts')}</option>
+                  {filterMeta.altTypeOptions.map((at) => (
+                    <option key={at.value} value={`ALT:${at.value}`}>
+                      {at.label}
+                    </option>
+                  ))}
+                </>
+              )}
+              {options.includeNpc && filterMeta.hasNpcs && (
+                <option value="NPC">{t('outfitNpc')}</option>
+              )}
+            </select>
+
+            <select
+              className={`select-control filter-select ${clubFilter !== 'ALL' ? 'is-active' : ''}`}
+              value={clubFilter}
+              onChange={(e) => setClubFilter(e.target.value)}
+              aria-label={t('specClub')}
+            >
+              <option value="ALL">{t('filterAllClubs')}</option>
+              {filterMeta.clubOptions.map((cl) => (
+                <option key={cl.value} value={cl.value}>
+                  {cl.label}
+                </option>
+              ))}
+              {filterMeta.hasNoClub && <option value="NONE">{t('filterNoClub')}</option>}
+            </select>
+
+            <select
+              className={`select-control filter-select ${weaponFilter !== 'ALL' ? 'is-active' : ''}`}
+              value={weaponFilter}
+              onChange={(e) => setWeaponFilter(e.target.value)}
+              aria-label={t('specWeapon')}
+            >
+              <option value="ALL">{t('filterAllWeapons')}</option>
+              {filterMeta.weaponOptions.map((wp) => (
+                <option key={wp.value} value={wp.value}>
+                  {wp.label}
+                </option>
+              ))}
+              {filterMeta.hasNoWeapon && <option value="NONE">{t('filterNoWeapon')}</option>}
+            </select>
+
+            <select
+              className={`select-control filter-select ${ageFilter !== 'ALL' ? 'is-active' : ''}`}
+              value={ageFilter}
+              onChange={(e) => setAgeFilter(e.target.value)}
+              aria-label={t('specAge')}
+            >
+              <option value="ALL">{t('filterAllAges')}</option>
+              {filterMeta.ageOptions.map((ageVal) => (
+                <option key={ageVal} value={String(ageVal)}>
+                  {t('ageYears', { age: ageVal })}
+                </option>
+              ))}
+              {filterMeta.hasUnknownAge && <option value="UNKNOWN">{t('filterUnknownAge')}</option>}
+            </select>
+
+            {options.includeJp && (
+              <select
+                className={`select-control filter-select ${regionFilter !== 'ALL' ? 'is-active' : ''}`}
+                value={regionFilter}
+                onChange={(e) => setRegionFilter(e.target.value)}
+                aria-label={t('filterAllRegions')}
+              >
+                <option value="ALL">{t('filterAllRegions')}</option>
+                <option value="global">{t('filterRegionGlobal')}</option>
+                <option value="jp">{t('filterRegionJp')}</option>
+                {options.includeNpc && filterMeta.hasNpcs && (
+                  <option value="npc">{t('outfitNpc')}</option>
+                )}
+              </select>
+            )}
+
+            <select
+              className={`select-control filter-select ${jpYearFilter !== 'ALL' ? 'is-active' : ''}`}
+              value={jpYearFilter}
+              onChange={(e) => setJpYearFilter(e.target.value)}
+              aria-label={t('specReleaseJp')}
+            >
+              <option value="ALL">{t('filterAllJpYears')}</option>
+              {filterMeta.jpYearOptions.map((yr) => (
+                <option key={yr} value={yr}>
+                  JP {yr}
+                </option>
+              ))}
+            </select>
+
+            <select
+              className={`select-control filter-select ${glYearFilter !== 'ALL' ? 'is-active' : ''}`}
+              value={glYearFilter}
+              onChange={(e) => setGlYearFilter(e.target.value)}
+              aria-label={t('specReleaseGl')}
+            >
+              <option value="ALL">{t('filterAllGlYears')}</option>
+              {filterMeta.glYearOptions.map((yr) => (
+                <option key={yr} value={yr}>
+                  GL {yr}
+                </option>
+              ))}
+              {filterMeta.hasGlUnreleased && (
+                <option value="UNRELEASED">{t('filterGlUnreleased')}</option>
+              )}
+            </select>
+          </div>
         </div>
       </header>
 
@@ -677,6 +1024,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           onEliminateBatch={handleEliminateBatch}
           onUndo={handleUndo}
           onResetAll={handleResetAll}
+          onLightboxOpenChange={setLightboxOpen}
         />
 
         <main className="board-container">
@@ -687,8 +1035,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 type="button"
                 className="btn-game btn-game-cyan"
                 onClick={() => {
-                  setSearchQuery('');
-                  setSchoolFilter('ALL');
+                  handleResetDisplayFilters();
                   setHideEliminated(false);
                 }}
               >

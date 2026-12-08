@@ -19,6 +19,7 @@ const bundled = await esbuild.build({
 const moduleCode = bundled.outputFiles[0].text;
 const modUrl = `data:text/javascript;base64,${Buffer.from(moduleCode, 'utf8').toString('base64')}`;
 const {
+  DEFAULT_BOARD_FILTERS,
   formatWeaponTypeLocalized,
   getAltMatches,
   getAltTypeDisplayName,
@@ -26,6 +27,7 @@ const {
   getDateMatches,
   getNpcMatches,
   getWeaponMatches,
+  matchesBoardFilters,
 } = await import(modUrl);
 
 const roster = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'data/roster.json'), 'utf8'));
@@ -215,5 +217,49 @@ for (const jpAlt of jpOnlyAlts) {
 console.log(
   `[PASS] Alts & Alt-Type filtering + GL Date rule on ${jpOnlyAlts.length} JP-only alts verified`
 );
+
+// 6. Visual display filter bar (matchesBoardFilters AND logic)
+const schoolLabels = new Map(roster.schools.map((s) => [s.id, { en: s.label, ja: s.label_jp }]));
+const filterChars = (overrides) =>
+  chars.filter((c) => {
+    const sc = schoolLabels.get(c.school);
+    return matchesBoardFilters(c, sc?.en || c.school, sc?.ja || c.school_jp, {
+      ...DEFAULT_BOARD_FILTERS,
+      ...overrides,
+    });
+  });
+
+assert.equal(filterChars({}).length, chars.length);
+assert.equal(filterChars({ outfitFilter: 'BASE' }).length, baseStudents.length);
+assert.equal(filterChars({ outfitFilter: 'ALTS' }).length, alts.length);
+assert.equal(filterChars({ outfitFilter: 'NPC' }).length, npcs.length);
+assert.equal(filterChars({ outfitFilter: 'ALT:Swimsuit' }).length, swimsuitSame.size);
+assert.equal(
+  filterChars({ outfitFilter: 'ALT:Swimsuit', schoolFilter: 'Abydos', weaponFilter: 'SG' }).every(
+    (c) => c.is_alt && c.alt_type === 'Swimsuit' && c.school === 'Abydos' && c.weapon_type === 'SG'
+  ),
+  true
+);
+assert.equal(
+  filterChars({ clubFilter: 'NONE' }).every((c) => !c.club_name),
+  true
+);
+assert.equal(
+  filterChars({ weaponFilter: 'NONE' }).every((c) => !c.weapon_type),
+  true
+);
+assert.equal(
+  filterChars({ ageFilter: '17' }).every((c) => c.age === '17'),
+  true
+);
+assert.equal(
+  filterChars({ regionFilter: 'jp', glYearFilter: 'UNRELEASED' }).length,
+  jpOnlyPlayable.length
+);
+assert.equal(
+  filterChars({ glYearFilter: '2026', schoolFilter: 'Odyssey' }).some((c) => c.id === 'student_10149'),
+  true
+);
+console.log('[PASS] Board visual display filters (AND logic across all criteria) verified');
 
 console.log('\nALL AUTO-ELIMINATE UNIT TESTS PASSED!');

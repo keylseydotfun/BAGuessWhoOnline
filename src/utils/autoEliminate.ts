@@ -322,3 +322,104 @@ export function getDateMatches(
     })
     .map((c) => c.id);
 }
+
+export interface BoardDisplayFilters {
+  searchQuery: string;
+  schoolFilter: string;
+  outfitFilter: string;
+  clubFilter: string;
+  weaponFilter: string;
+  ageFilter: string;
+  regionFilter: string;
+  jpYearFilter: string;
+  glYearFilter: string;
+}
+
+export const DEFAULT_BOARD_FILTERS: BoardDisplayFilters = {
+  searchQuery: '',
+  schoolFilter: 'ALL',
+  outfitFilter: 'ALL',
+  clubFilter: 'ALL',
+  weaponFilter: 'ALL',
+  ageFilter: 'ALL',
+  regionFilter: 'ALL',
+  jpYearFilter: 'ALL',
+  glYearFilter: 'ALL',
+};
+
+export function matchesBoardFilters(
+  char: Character,
+  schoolLabelEn: string,
+  schoolLabelJp: string,
+  filters: BoardDisplayFilters
+): boolean {
+  if (filters.schoolFilter !== 'ALL' && char.school !== filters.schoolFilter) {
+    return false;
+  }
+
+  if (filters.outfitFilter !== 'ALL') {
+    if (filters.outfitFilter === 'BASE') {
+      if (char.is_npc || char.is_alt) return false;
+    } else if (filters.outfitFilter === 'ALTS') {
+      if (!char.is_alt) return false;
+    } else if (filters.outfitFilter === 'NPC') {
+      if (!char.is_npc) return false;
+    } else if (filters.outfitFilter.startsWith('ALT:')) {
+      const targetAlt = filters.outfitFilter.slice(4);
+      if (!char.is_alt || char.alt_type !== targetAlt) return false;
+    }
+  }
+
+  if (filters.clubFilter !== 'ALL') {
+    if (filters.clubFilter === 'NONE') {
+      if (char.club_name) return false;
+    } else if (char.club_name !== filters.clubFilter) {
+      return false;
+    }
+  }
+
+  if (filters.weaponFilter !== 'ALL') {
+    if (filters.weaponFilter === 'NONE') {
+      if (char.weapon_type) return false;
+    } else if (char.weapon_type !== filters.weaponFilter) {
+      return false;
+    }
+  }
+
+  if (filters.ageFilter !== 'ALL') {
+    const parsed = parseAge(char.age);
+    if (filters.ageFilter === 'UNKNOWN') {
+      if (parsed !== null) return false;
+    } else if (parsed === null || String(parsed) !== filters.ageFilter) {
+      return false;
+    }
+  }
+
+  if (filters.regionFilter !== 'ALL') {
+    if (filters.regionFilter === 'global') {
+      if (char.is_npc || char.source !== 'global') return false;
+    } else if (filters.regionFilter === 'jp') {
+      if (char.is_npc || char.source !== 'jp') return false;
+    } else if (filters.regionFilter === 'npc') {
+      if (!char.is_npc) return false;
+    }
+  }
+
+  if (filters.jpYearFilter !== 'ALL') {
+    if (char.is_npc) return false;
+    const jpIso = parseIsoDate(char.release_date_jp);
+    if (!jpIso || jpIso.slice(0, 4) !== filters.jpYearFilter) return false;
+  }
+
+  if (filters.glYearFilter !== 'ALL') {
+    if (char.is_npc) return false;
+    const glIso = parseIsoDate(char.release_date_global);
+    if (filters.glYearFilter === 'UNRELEASED') {
+      if (glIso !== null) return false;
+    } else if (!glIso || glIso.slice(0, 4) !== filters.glYearFilter) {
+      return false;
+    }
+  }
+
+  return matchesCharSearch(char, schoolLabelEn, schoolLabelJp, filters.searchQuery);
+}
