@@ -485,6 +485,20 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 />
               </label>
 
+              <label className={`option-row ${!isHost ? 'is-readonly' : ''}`}>
+                <div className="option-text">
+                  <strong>{t('optAltsTitle')}</strong>
+                  <span>{t('optAltsDesc')}</span>
+                </div>
+                <input
+                  type="checkbox"
+                  className="ba-switch"
+                  checked={options.includeAlts}
+                  disabled={!isHost}
+                  onChange={(e) => onUpdateOptions({ includeAlts: e.target.checked })}
+                />
+              </label>
+
               <div className="option-block">
                 <div className="option-text">
                   <strong>{t('optSecretTitle')}</strong>

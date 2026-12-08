@@ -141,16 +141,16 @@ try {
     console.log('[PASS] CSWSH Origin protection rejected https://evil.example (403)');
   }
 
-  // Test 1: WebSocket payload > 16 KiB is rejected without crashing server
+  // Test 1: WebSocket payload > 48 KiB is rejected without crashing server
   {
     const c = await connectWs();
-    const bigPayload = JSON.stringify({ type: 'create_room', name: 'A'.repeat(20 * 1024) });
+    const bigPayload = JSON.stringify({ type: 'create_room', name: 'A'.repeat(64 * 1024) });
     c.sendRaw(bigPayload);
     const closed = await c.waitClose();
     assert.ok(closed.code === 1009 || closed.code === 1006, `Expected 1009/1006, got ${closed.code}`);
     const health = await fetch(`${BASE}/api/health`);
     assert.equal(health.status, 200);
-    console.log('[PASS] Oversized WS payload (>16 KiB) rejected safely without server crash');
+    console.log('[PASS] Oversized WS payload (>48 KiB) rejected safely without server crash');
   }
 
   // Test 2 & 3: Malformed JSON, __proto__ pollution attempt, XSS/control/BiDi sanitization
@@ -163,15 +163,45 @@ try {
     c.send({
       type: 'create_room',
       name: '<script>alert(1)</script>\x00\u202EHelloWorld1234567890',
+      avatarId: 'student_10045', // Hoshino (Swimsuit) alt avatar allowed even when includeAlts is false
     });
     const joined = await c.next((m) => m.type === 'joined');
     const state1 = await c.next((m) => m.type === 'room_state');
     const cleanNick = state1.state.me.name;
+    assert.equal(state1.state.me.avatarId, 'student_10045');
+    assert.equal(state1.state.options.includeAlts, false);
+    const baseCount = state1.state.activeCount;
+    assert.ok(baseCount === 204, `Expected 204 chars with includeAlts=false, got ${baseCount}`);
     assert.ok(!cleanNick.includes('<'));
     assert.ok(!cleanNick.includes('>'));
     assert.ok(!cleanNick.includes('\x00'));
     assert.ok(!cleanNick.includes('\u202E'));
     assert.ok(cleanNick.length <= 20);
+
+    // Toggle includeAlts -> activeCount increases, and disabling includeJp hides JP-only alts too
+    c.send({ type: 'update_options', options: { includeAlts: true } });
+    const stateWithAlts = await c.next(
+      (m) => m.type === 'room_state' && m.state.options.includeAlts === true
+    );
+    assert.ok(
+      stateWithAlts.state.activeCount > 320,
+      `Expected >320 active chars with includeAlts=true, got ${stateWithAlts.state.activeCount}`
+    );
+
+    c.send({ type: 'update_options', options: { includeJp: false } });
+    const stateNoJp = await c.next(
+      (m) => m.type === 'room_state' && m.state.options.includeJp === false
+    );
+    assert.ok(stateNoJp.state.activeCount < stateWithAlts.state.activeCount);
+
+    // Reset back for remaining tests
+    c.send({ type: 'update_options', options: { includeAlts: false, includeJp: true } });
+    await c.next(
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.options.includeAlts === false &&
+        m.state.options.includeJp === true
+    );
 
     // Attempt __proto__ pollution in update_options
     c.sendRaw(

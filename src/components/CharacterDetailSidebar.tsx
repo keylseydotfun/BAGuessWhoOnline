@@ -31,6 +31,9 @@ import {
   formatMonthLocalized,
   formatWeaponTypeLocalized,
   getAgeMatches,
+  getAltMatches,
+  getAltTypeDisplayName,
+  getAltTypeMatches,
   getCharDisplayName,
   getClubDisplayName,
   getClubMatches,
@@ -57,6 +60,7 @@ interface CharacterDetailSidebarProps {
   eliminatedSet: Set<string>;
   phase: RoomPhase;
   includeNpc: boolean;
+  includeAlts: boolean;
   secretConfirmed: boolean;
   undoCount: number;
   mobileOpen: boolean;
@@ -71,7 +75,7 @@ interface CharacterDetailSidebarProps {
   onResetAll: () => void;
 }
 
-type AutoTab = 'school' | 'club' | 'weapon' | 'age' | 'height' | 'jp' | 'gl';
+type AutoTab = 'school' | 'club' | 'weapon' | 'alts' | 'age' | 'height' | 'jp' | 'gl';
 
 export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
   character,
@@ -85,6 +89,7 @@ export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
   eliminatedSet,
   phase,
   includeNpc,
+  includeAlts,
   secretConfirmed,
   undoCount,
   mobileOpen,
@@ -104,6 +109,7 @@ export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
   const [selectedSchool, setSelectedSchool] = useState<string>('');
   const [selectedClub, setSelectedClub] = useState<string>('');
   const [selectedWeapon, setSelectedWeapon] = useState<string>('');
+  const [selectedAltType, setSelectedAltType] = useState<string>('');
   const [ageInput, setAgeInput] = useState<string>('16');
   const [heightInput, setHeightInput] = useState<string>('155');
   const [jpDateInput, setJpDateInput] = useState<string>('2023-01-01');
@@ -149,6 +155,30 @@ export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
     }
   }, [weaponOptions, selectedWeapon]);
 
+  const altTypeOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of activeCharacters) {
+      if (c.is_alt && c.alt_type) {
+        map.set(c.alt_type, getAltTypeDisplayName(c, lang) || c.alt_type);
+      }
+    }
+    return Array.from(map.entries())
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label, lang === 'ja' ? 'ja' : 'en'));
+  }, [activeCharacters, lang]);
+
+  useEffect(() => {
+    if (altTypeOptions.length > 0 && !altTypeOptions.some((a) => a.value === selectedAltType)) {
+      setSelectedAltType(altTypeOptions[0].value);
+    }
+  }, [altTypeOptions, selectedAltType]);
+
+  useEffect(() => {
+    if (!includeAlts && autoTab === 'alts') {
+      setAutoTab('school');
+    }
+  }, [includeAlts, autoTab]);
+
   const isPlaying = phase === 'playing';
   const charEliminated = character ? eliminatedSet.has(character.id) : false;
 
@@ -173,6 +203,10 @@ export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
     const otherWeapons = getWeaponMatches(activeCharacters, eliminatedSet, character.weapon_type, 'other');
     const allNpcs = getNpcMatches(activeCharacters, eliminatedSet, 'npcs');
     const nonNpcs = getNpcMatches(activeCharacters, eliminatedSet, 'non_npcs');
+    const allAlts = getAltMatches(activeCharacters, eliminatedSet, 'alts');
+    const nonAlts = getAltMatches(activeCharacters, eliminatedSet, 'non_alts');
+    const sameAltType = getAltTypeMatches(activeCharacters, eliminatedSet, character.alt_type, 'same');
+    const otherAltTypes = getAltTypeMatches(activeCharacters, eliminatedSet, character.alt_type, 'other');
 
     const parsedAge = parseAge(character.age);
     const ageLt = getAgeMatches(activeCharacters, eliminatedSet, parsedAge, 'lt');
@@ -200,6 +234,7 @@ export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
       schoolLabel: lang === 'ja' ? character.school_jp : getSchoolTheme(character.school).label,
       clubLabel: getClubDisplayName(character, lang),
       weaponLabel: formatWeaponTypeLocalized(character.weapon_type, lang),
+      altTypeLabel: getAltTypeDisplayName(character, lang),
       sameSchool,
       otherSchools,
       sameClub,
@@ -208,6 +243,10 @@ export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
       otherWeapons,
       allNpcs,
       nonNpcs,
+      allAlts,
+      nonAlts,
+      sameAltType,
+      otherAltTypes,
       parsedAge,
       ageLt,
       ageEq,
@@ -243,6 +282,10 @@ export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
       weaponOther: getWeaponMatches(activeCharacters, eliminatedSet, selectedWeapon || null, 'other'),
       allNpcs: getNpcMatches(activeCharacters, eliminatedSet, 'npcs'),
       nonNpcs: getNpcMatches(activeCharacters, eliminatedSet, 'non_npcs'),
+      allAlts: getAltMatches(activeCharacters, eliminatedSet, 'alts'),
+      nonAlts: getAltMatches(activeCharacters, eliminatedSet, 'non_alts'),
+      altTypeSame: getAltTypeMatches(activeCharacters, eliminatedSet, selectedAltType || null, 'same'),
+      altTypeOther: getAltTypeMatches(activeCharacters, eliminatedSet, selectedAltType || null, 'other'),
       ageLt: getAgeMatches(activeCharacters, eliminatedSet, ageNum, 'lt'),
       ageEq: getAgeMatches(activeCharacters, eliminatedSet, ageNum, 'eq'),
       ageGt: getAgeMatches(activeCharacters, eliminatedSet, ageNum, 'gt'),
@@ -268,6 +311,7 @@ export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
     heightInput,
     isPlaying,
     jpDateInput,
+    selectedAltType,
     selectedClub,
     selectedSchool,
     selectedWeapon,
@@ -396,6 +440,12 @@ export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
                   const displayName = getCharDisplayName(character, lang);
                   const schoolName = lang === 'ja' ? character.school_jp : theme.label;
                   const clubName = getClubDisplayName(character, lang);
+                  const altTypeLabel = getAltTypeDisplayName(character, lang);
+                  const outfitDisplay = character.is_npc
+                    ? t('outfitNpc')
+                    : character.is_alt && altTypeLabel
+                      ? altTypeLabel
+                      : t('outfitBase');
                   const statusLabel = character.is_npc
                     ? t('tagNpc')
                     : character.source === 'jp'
@@ -441,6 +491,11 @@ export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
                           >
                             {statusLabel}
                           </span>
+                          {character.is_alt && (
+                            <span className="status-badge badge-alt">
+                              {altTypeLabel || t('tagAlt')}
+                            </span>
+                          )}
                           {isPlaying && !isViewingOwnSecret && charEliminated && (
                             <span className="status-badge badge-eliminated">
                               {t('tagEliminated')}
@@ -469,6 +524,13 @@ export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
                             <Users size={12} /> {t('specClub')}
                           </span>
                           <strong className="spec-val">{clubName || t('unknown')}</strong>
+                        </div>
+
+                        <div className="spec-item is-wide">
+                          <span className="spec-label">
+                            <Sparkles size={12} /> {t('specOutfit')}
+                          </span>
+                          <strong className="spec-val">{outfitDisplay}</strong>
                         </div>
 
                         <div className="spec-item is-wide">
@@ -689,6 +751,70 @@ export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
                                   {t('keepOnlyWeaponBtn')}{' '}
                                   <span className="neg-count tabular">
                                     (-{charQuickActions.otherWeapons.length})
+                                  </span>
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          {includeAlts && character.is_alt && character.alt_type && (
+                            <div className="quick-group">
+                              <span className="quick-group-label">
+                                {t('quickAltTypeLabel', {
+                                  altType: charQuickActions.altTypeLabel || character.alt_type,
+                                })}
+                              </span>
+                              <div className="quick-btn-row">
+                                <button
+                                  type="button"
+                                  className="btn-auto"
+                                  disabled={charQuickActions.sameAltType.length === 0}
+                                  onClick={() => onEliminateBatch(charQuickActions.sameAltType)}
+                                >
+                                  {t('elimSameAltTypeBtn')}{' '}
+                                  <span className="neg-count tabular">
+                                    (-{charQuickActions.sameAltType.length})
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn-auto is-keep"
+                                  disabled={charQuickActions.otherAltTypes.length === 0}
+                                  onClick={() => onEliminateBatch(charQuickActions.otherAltTypes)}
+                                >
+                                  {t('keepOnlyAltTypeBtn')}{' '}
+                                  <span className="neg-count tabular">
+                                    (-{charQuickActions.otherAltTypes.length})
+                                  </span>
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          {includeAlts && (
+                            <div className="quick-group">
+                              <span className="quick-group-label">{t('quickAltsLabel')}</span>
+                              <div className="quick-btn-row">
+                                <button
+                                  type="button"
+                                  className="btn-auto"
+                                  disabled={charQuickActions.allAlts.length === 0}
+                                  onClick={() => onEliminateBatch(charQuickActions.allAlts)}
+                                >
+                                  {t('elimAllAltsBtn')}{' '}
+                                  <span className="neg-count tabular">
+                                    (-{charQuickActions.allAlts.length})
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn-auto is-keep"
+                                  disabled={charQuickActions.nonAlts.length === 0}
+                                  onClick={() => onEliminateBatch(charQuickActions.nonAlts)}
+                                >
+                                  {t('elimNonAltsBtn')}{' '}
+                                  <span className="neg-count tabular">
+                                    (-{charQuickActions.nonAlts.length})
                                   </span>
                                 </button>
                               </div>
@@ -955,6 +1081,7 @@ export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
                         ['school', t('tabSchool')],
                         ['club', t('tabClub')],
                         ['weapon', t('tabWeapon')],
+                        ...(includeAlts ? ([['alts', t('tabAlts')]] as Array<[AutoTab, string]>) : []),
                         ['age', t('tabAge')],
                         ['height', t('tabHeight')],
                         ['jp', t('tabJp')],
@@ -1088,6 +1215,69 @@ export const CharacterDetailSidebar: React.FC<CharacterDetailSidebarProps> = ({
                           {t('keepOnlyWeaponBtn')}{' '}
                           <span className="neg-count tabular">
                             (-{freeMatches.weaponOther.length})
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {autoTab === 'alts' && includeAlts && (
+                    <div className="auto-controls">
+                      <div className="quick-btn-row">
+                        <button
+                          type="button"
+                          className="btn-auto"
+                          disabled={freeMatches.allAlts.length === 0}
+                          onClick={() => onEliminateBatch(freeMatches.allAlts)}
+                        >
+                          {t('elimAllAltsBtn')}{' '}
+                          <span className="neg-count tabular">(-{freeMatches.allAlts.length})</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-auto is-keep"
+                          disabled={freeMatches.nonAlts.length === 0}
+                          onClick={() => onEliminateBatch(freeMatches.nonAlts)}
+                        >
+                          {t('elimNonAltsBtn')}{' '}
+                          <span className="neg-count tabular">(-{freeMatches.nonAlts.length})</span>
+                        </button>
+                      </div>
+
+                      <hr className="auto-divider" />
+
+                      <select
+                        className="select-control"
+                        value={selectedAltType}
+                        onChange={(e) => setSelectedAltType(e.target.value)}
+                      >
+                        {altTypeOptions.map((at) => (
+                          <option key={at.value} value={at.value}>
+                            {at.label}
+                          </option>
+                        ))}
+                      </select>
+                      <div className="quick-btn-row">
+                        <button
+                          type="button"
+                          className="btn-auto"
+                          disabled={freeMatches.altTypeSame.length === 0}
+                          onClick={() => onEliminateBatch(freeMatches.altTypeSame)}
+                        >
+                          {t('elimThisAltTypeBtn')}{' '}
+                          <span className="neg-count tabular">
+                            (-{freeMatches.altTypeSame.length})
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-auto is-keep"
+                          disabled={freeMatches.altTypeOther.length === 0}
+                          onClick={() => onEliminateBatch(freeMatches.altTypeOther)}
+                        >
+                          {t('keepOnlyAltTypeBtn')}{' '}
+                          <span className="neg-count tabular">
+                            (-{freeMatches.altTypeOther.length})
                           </span>
                         </button>
                       </div>

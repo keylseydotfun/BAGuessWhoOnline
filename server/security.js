@@ -7,7 +7,7 @@
  * - In-memory sliding-window rate limiter
  */
 
-export const MAX_WS_PAYLOAD_BYTES = 16 * 1024; // 16 KiB
+export const MAX_WS_PAYLOAD_BYTES = 48 * 1024; // 48 KiB (supports 350-500+ character boards)
 export const MAX_WS_PER_IP = Math.max(1, Number(process.env.MAX_WS_PER_IP) || 10);
 export const MAX_WS_GLOBAL = Math.max(2, Number(process.env.MAX_WS_GLOBAL) || 200);
 export const MAX_ROOMS = Math.max(1, Number(process.env.MAX_ROOMS) || 100);
@@ -149,6 +149,10 @@ export function validateOptions(raw) {
         ? raw.includeJpOnly
         : undefined;
   if (includeJp !== undefined) out.includeJp = includeJp;
+
+  if (typeof raw.includeAlts === 'boolean') {
+    out.includeAlts = raw.includeAlts;
+  }
 
   if (raw.secretMode === 'random' || raw.secretMode === 'manual') {
     out.secretMode = raw.secretMode;

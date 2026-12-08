@@ -4,10 +4,13 @@ import type { RosterData } from '../types';
 import { useLanguage } from '../i18n/LanguageContext';
 import { assetUrl } from '../utils/paths';
 import {
+  getAltTypeDisplayName,
   getCharDisplayName,
   getSchoolDisplayName,
   matchesCharSearch,
 } from '../utils/autoEliminate';
+
+type AvatarCategoryFilter = 'all' | 'base' | 'alts' | 'npcs';
 
 interface ProfilePickerModalProps {
   open: boolean;
@@ -31,6 +34,7 @@ export const ProfilePickerModal: React.FC<ProfilePickerModalProps> = ({
   const [avatarId, setAvatarId] = useState(initialAvatarId || 'schale');
   const [query, setQuery] = useState('');
   const [schoolFilter, setSchoolFilter] = useState('ALL');
+  const [categoryFilter, setCategoryFilter] = useState<AvatarCategoryFilter>('all');
 
   useEffect(() => {
     if (!open) return;
@@ -38,6 +42,7 @@ export const ProfilePickerModal: React.FC<ProfilePickerModalProps> = ({
     setAvatarId(initialAvatarId || 'schale');
     setQuery('');
     setSchoolFilter('ALL');
+    setCategoryFilter('all');
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -54,11 +59,14 @@ export const ProfilePickerModal: React.FC<ProfilePickerModalProps> = ({
   const filteredChars = useMemo(() => {
     return roster.characters.filter((c) => {
       if (c.enabled === false) return false;
+      if (categoryFilter === 'base' && (c.is_npc || c.is_alt)) return false;
+      if (categoryFilter === 'alts' && !c.is_alt) return false;
+      if (categoryFilter === 'npcs' && !c.is_npc) return false;
       if (schoolFilter !== 'ALL' && c.school !== schoolFilter) return false;
       const sm = schoolMetaMap.get(c.school);
       return matchesCharSearch(c, sm?.label || c.school, sm?.label_jp || c.school_jp, query);
     });
-  }, [query, roster.characters, schoolFilter, schoolMetaMap]);
+  }, [categoryFilter, query, roster.characters, schoolFilter, schoolMetaMap]);
 
   if (!open) return null;
 
@@ -124,27 +132,50 @@ export const ProfilePickerModal: React.FC<ProfilePickerModalProps> = ({
               </option>
             ))}
           </select>
+
+          <div className="profile-category-tabs" role="group">
+            {(
+              [
+                ['all', t('filterAll')],
+                ['base', t('filterBase')],
+                ['alts', t('filterAlts')],
+                ['npcs', t('filterNpcs')],
+              ] as Array<[AvatarCategoryFilter, string]>
+            ).map(([catId, catLabel]) => (
+              <button
+                key={catId}
+                type="button"
+                className={`profile-cat-btn ${categoryFilter === catId ? 'is-active' : ''}`}
+                onClick={() => setCategoryFilter(catId)}
+              >
+                {catLabel}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="profile-avatar-grid">
-          <button
-            type="button"
-            className={`avatar-pick-item ${avatarId === 'schale' ? 'is-selected' : ''}`}
-            onClick={() => setAvatarId('schale')}
-          >
-            <div className="avatar-pick-thumb is-schale">
-              <img src={assetUrl(roster.schale_logo)} alt="SCHALE" />
-            </div>
-            <span>{t('schaleDefaultAvatar')}</span>
-            {avatarId === 'schale' && (
-              <span className="avatar-check-dot">
-                <Check size={12} strokeWidth={3} />
-              </span>
-            )}
-          </button>
+          {categoryFilter === 'all' && !query.trim() && schoolFilter === 'ALL' && (
+            <button
+              type="button"
+              className={`avatar-pick-item ${avatarId === 'schale' ? 'is-selected' : ''}`}
+              onClick={() => setAvatarId('schale')}
+            >
+              <div className="avatar-pick-thumb is-schale">
+                <img src={assetUrl(roster.schale_logo)} alt="SCHALE" />
+              </div>
+              <span>{t('schaleDefaultAvatar')}</span>
+              {avatarId === 'schale' && (
+                <span className="avatar-check-dot">
+                  <Check size={12} strokeWidth={3} />
+                </span>
+              )}
+            </button>
+          )}
 
           {filteredChars.map((c) => {
             const label = getCharDisplayName(c, lang);
+            const altLabel = getAltTypeDisplayName(c, lang);
             const selected = avatarId === c.id;
             return (
               <button
@@ -156,6 +187,7 @@ export const ProfilePickerModal: React.FC<ProfilePickerModalProps> = ({
               >
                 <div className="avatar-pick-thumb">
                   <img src={assetUrl(c.avatar)} alt={label} loading="lazy" />
+                  {altLabel && <em className="avatar-alt-chip">{altLabel}</em>}
                 </div>
                 <span>{label}</span>
                 {selected && (

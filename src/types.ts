@@ -6,6 +6,10 @@ export interface Character {
   display_name_jp: string;
   short_name: string;
   family_name: string;
+  base_character_name: string | null;
+  is_alt: boolean;
+  alt_type: string | null;
+  alt_type_jp: string | null;
   school: string;
   school_jp: string;
   affiliation: string;
@@ -51,6 +55,7 @@ export type GuessMode = 'sudden_death' | 'until_found';
 export interface RoomOptions {
   includeNpc: boolean;
   includeJp: boolean;
+  includeAlts: boolean;
   secretMode: 'random' | 'manual';
   guessMode: GuessMode;
 }

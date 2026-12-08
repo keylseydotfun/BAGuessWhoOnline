@@ -4,7 +4,7 @@ import type { Character } from '../types';
 import { useLanguage } from '../i18n/LanguageContext';
 import { assetUrl } from '../utils/paths';
 import { getSchoolTheme } from '../utils/schoolThemes';
-import { getCharDisplayName } from '../utils/autoEliminate';
+import { getAltTypeDisplayName, getCharDisplayName } from '../utils/autoEliminate';
 
 interface CharacterCardProps {
   character: Character;
@@ -54,13 +54,8 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(
       }
     };
 
-    const showTag = character.is_npc || character.source === 'jp';
-    const tagText = character.is_npc
-      ? t('tagNpc')
-      : character.source === 'jp'
-        ? t('tagJp')
-        : '';
-    const tagClass = character.is_npc ? 'tag-npc' : 'tag-jp';
+    const altBadgeText = getAltTypeDisplayName(character, lang);
+    const hasTags = character.is_npc || character.is_alt || character.source === 'jp';
 
     return (
       <div
@@ -102,7 +97,17 @@ export const CharacterCard: React.FC<CharacterCardProps> = React.memo(
               decoding="async"
             />
 
-            {showTag && !compact && <span className={`ba-card-tag ${tagClass}`}>{tagText}</span>}
+            {hasTags && !compact && (
+              <div className="ba-card-tags">
+                {character.is_npc && <span className="ba-card-tag tag-npc">{t('tagNpc')}</span>}
+                {character.is_alt && (
+                  <span className="ba-card-tag tag-alt">{altBadgeText || t('tagAlt')}</span>
+                )}
+                {character.source === 'jp' && (
+                  <span className="ba-card-tag tag-jp">{t('tagJp')}</span>
+                )}
+              </div>
+            )}
 
             <div className="ba-card-sprite-wrap">
               <img

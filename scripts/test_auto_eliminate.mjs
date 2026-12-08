@@ -20,6 +20,9 @@ const moduleCode = bundled.outputFiles[0].text;
 const modUrl = `data:text/javascript;base64,${Buffer.from(moduleCode, 'utf8').toString('base64')}`;
 const {
   formatWeaponTypeLocalized,
+  getAltMatches,
+  getAltTypeDisplayName,
+  getAltTypeMatches,
   getDateMatches,
   getNpcMatches,
   getWeaponMatches,
@@ -29,11 +32,25 @@ const roster = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'data/roster.json'
 const chars = roster.characters;
 const emptyElim = new Set();
 
-// 1. Roster weapon_type enrichment checks
-assert.equal(chars.length, 204, 'Expected 204 characters in roster');
+// 1. Roster weapon_type & alt metadata checks
 const playable = chars.filter((c) => !c.is_npc);
+const baseStudents = playable.filter((c) => !c.is_alt);
+const alts = playable.filter((c) => c.is_alt);
 const npcs = chars.filter((c) => c.is_npc);
-assert.ok(playable.length > 0 && npcs.length > 0);
+
+assert.equal(baseStudents.length, 148, 'Expected 148 base students');
+assert.ok(alts.length >= 125, `Expected >= 125 alts, got ${alts.length}`);
+assert.equal(npcs.length, 56, 'Expected 56 NPCs');
+
+// Deduplicated dual-stance alt check: Hoshino (Armed) should appear only once
+const armedHoshinos = chars.filter((c) => c.name === 'Takanashi Hoshino (Armed)');
+assert.equal(armedHoshinos.length, 1, 'Expected Hoshino (Armed) to be deduplicated to 1 entry');
+
+// Shiroko Terror stays a distinct non-alt character
+const shirokoTerror = chars.find((c) => c.name === 'Shiroko Terror');
+assert.ok(shirokoTerror, 'Expected Shiroko Terror in roster');
+assert.equal(shirokoTerror.is_alt, false);
+assert.equal(shirokoTerror.alt_type, null);
 
 for (const s of playable) {
   assert.ok(
@@ -41,11 +58,26 @@ for (const s of playable) {
     `Playable student ${s.name} should have weapon_type`
   );
 }
+for (const a of alts) {
+  assert.ok(a.alt_type && a.alt_type.length > 0, `Alt ${a.name} missing alt_type`);
+  assert.ok(a.alt_type_jp && a.alt_type_jp.length > 0, `Alt ${a.name} missing alt_type_jp`);
+  assert.ok(a.base_character_name, `Alt ${a.name} missing base_character_name`);
+}
 for (const n of npcs) {
   assert.equal(n.weapon_type, null, `NPC ${n.name} should have weapon_type === null`);
+  assert.equal(n.is_alt, false);
+  assert.equal(n.alt_type, null);
 }
+
+// Verify alt-specific metadata is not inherited from base (e.g. Aris (Armed) AR vs base Aris RG)
+const arisBase = chars.find((c) => c.name === 'Tendou Aris');
+const arisArmed = chars.find((c) => c.name === 'Tendou Aris (Armed)');
+assert.ok(arisBase && arisArmed);
+assert.equal(arisBase.weapon_type, 'RG');
+assert.equal(arisArmed.weapon_type, 'AR');
+
 console.log(
-  `[PASS] Roster weapon_type enrichment verified (${playable.length} playable with weapon_type, ${npcs.length} NPCs with null)`
+  `[PASS] Roster metadata verified (${baseStudents.length} base, ${alts.length} alts, ${npcs.length} NPCs; alt-specific weapons confirmed)`
 );
 
 // 2. GL Date filter rules: JP-only students count as +Infinity (future), NPCs ignored
@@ -123,5 +155,41 @@ assert.equal(
 );
 assert.equal(nonNpcIds.has(schoolNpc.id), false);
 console.log('[PASS] Global NPC filtering verified across school-affiliated and NPC-category NPCs');
+
+// 5. Alt & Alt-Type filtering checks + GL Date rule on JP-only alts
+const allAltIds = new Set(getAltMatches(chars, emptyElim, 'alts'));
+const nonAltIds = new Set(getAltMatches(chars, emptyElim, 'non_alts'));
+assert.equal(allAltIds.size, alts.length);
+assert.equal(nonAltIds.size, baseStudents.length + npcs.length);
+assert.equal(allAltIds.size + nonAltIds.size, chars.length);
+
+const swimsuitSame = new Set(getAltTypeMatches(chars, emptyElim, 'Swimsuit', 'same'));
+const swimsuitOther = new Set(getAltTypeMatches(chars, emptyElim, 'Swimsuit', 'other'));
+assert.ok(swimsuitSame.size > 0);
+assert.equal(swimsuitSame.size + swimsuitOther.size, chars.length);
+for (const c of chars) {
+  if (c.is_alt && c.alt_type === 'Swimsuit') {
+    assert.equal(swimsuitSame.has(c.id), true);
+    assert.equal(swimsuitOther.has(c.id), false);
+  } else {
+    assert.equal(swimsuitSame.has(c.id), false);
+    assert.equal(swimsuitOther.has(c.id), true);
+  }
+}
+
+const sampleAlt = alts.find((a) => a.alt_type === 'Swimsuit');
+assert.ok(sampleAlt);
+assert.equal(getAltTypeDisplayName(sampleAlt, 'en'), 'Swimsuit');
+assert.equal(getAltTypeDisplayName(sampleAlt, 'ja'), '水着');
+
+const jpOnlyAlts = alts.filter((a) => a.source === 'jp' && !a.release_date_global);
+assert.ok(jpOnlyAlts.length > 0, 'Expected at least one JP-only alt');
+for (const jpAlt of jpOnlyAlts) {
+  assert.equal(glAfterIds.has(jpAlt.id), true, `GL Date 'after' must eliminate JP-only alt ${jpAlt.name}`);
+  assert.equal(glBeforeIds.has(jpAlt.id), false, `GL Date 'before' must keep JP-only alt ${jpAlt.name}`);
+}
+console.log(
+  `[PASS] Alts & Alt-Type filtering + GL Date rule on ${jpOnlyAlts.length} JP-only alts verified`
+);
 
 console.log('\nALL AUTO-ELIMINATE UNIT TESTS PASSED!');
