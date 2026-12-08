@@ -200,6 +200,13 @@ FRAMING_OVERRIDES: dict[str, dict[str, float]] = {
     "Nekozuka Hibiki": {"focal_x": 42.0, "focal_y": 24.0, "scale": 1.02},
     "Konuri Maki": {"focal_x": 56.0, "focal_y": 24.0, "scale": 1.02},
     "Kurosaki Koyuki": {"focal_x": 56.0, "focal_y": 24.0, "scale": 1.02},
+    "Izayoi Nonomi (Swimsuit)": {"focal_x": 47.0, "focal_y": 12.0, "scale": 1.28},
+    "Okusora Ayane (Swimsuit)": {"focal_x": 47.5, "focal_y": 12.0, "scale": 1.32},
+    "Hinomiya Chinatsu (Hot Spring)": {"focal_x": 56.5, "focal_y": 15.0, "scale": 1.42},
+    "Shirasu Azusa (Swimsuit)": {"focal_x": 48.0, "focal_y": 44.0, "scale": 1.42},
+    "Akeboshi Himari (Armed)": {"focal_x": 61.5, "focal_y": 0.0, "scale": 1.75},
+    "Kosaka Wakamo (Swimsuit)": {"focal_x": 54.0, "focal_y": 34.0, "scale": 1.38},
+    "Mizuha Mimori (Swimsuit)": {"focal_x": 53.0, "focal_y": 42.0, "scale": 1.48},
 }
 
 EXCLUDED_SPECIAL_NPCS = {
