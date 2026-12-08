@@ -175,6 +175,11 @@ ALT_TYPE_NORMALIZE: dict[str, str] = {
     "Idol": "Pop Idol",
 }
 
+GLOBAL_RELEASE_OVERRIDES: dict[int, str] = {
+    10149: "2026-12-08",  # Toumi Kokoro (Odyssey)
+    10150: "2026-12-08",  # Fuchigami Kotone (Odyssey)
+}
+
 FRAMING_OVERRIDES: dict[str, dict[str, float]] = {
     "Asakusa Natsuki": {"focal_x": 26.5, "focal_y": 54.0, "scale": 1.45},
     "Beatrice": {"focal_x": 41.0, "focal_y": 18.0, "scale": 1.12},
@@ -565,8 +570,10 @@ def fetch_playable_students(
         )
         if not gl_released:
             rd_gl = None
+        if not rd_gl and sid_int in GLOBAL_RELEASE_OVERRIDES:
+            rd_gl = GLOBAL_RELEASE_OVERRIDES[sid_int]
 
-        source = "global" if (gl_released and rd_gl) else "jp"
+        source = "global" if rd_gl else "jp"
 
         if not is_alt:
             playable_names_lower.add(raw_name.lower())

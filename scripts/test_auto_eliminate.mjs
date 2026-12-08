@@ -76,8 +76,32 @@ assert.ok(arisBase && arisArmed);
 assert.equal(arisBase.weapon_type, 'RG');
 assert.equal(arisArmed.weapon_type, 'AR');
 
+// Verify Odyssey Global release (2026-12-08) for Toumi Kokoro & Fuchigami Kotone
+for (const [id, expectedName] of [
+  ['student_10149', 'Toumi Kokoro'],
+  ['student_10150', 'Fuchigami Kotone'],
+]) {
+  const entry = chars.find((c) => c.id === id);
+  assert.ok(entry, `Expected ${expectedName} (${id}) in roster`);
+  assert.equal(entry.school, 'Odyssey');
+  assert.equal(entry.source, 'global', `${expectedName} must have source === 'global'`);
+  assert.equal(
+    entry.release_date_global,
+    '2026-12-08',
+    `${expectedName} must have release_date_global === '2026-12-08'`
+  );
+}
+const glEqDec8 = new Set(getDateMatches(chars, emptyElim, 'release_date_global', '2026-12-08', 'eq'));
+const glBeforeDec10 = new Set(getDateMatches(chars, emptyElim, 'release_date_global', '2026-12-10', 'lt'));
+const glAfterDec10 = new Set(getDateMatches(chars, emptyElim, 'release_date_global', '2026-12-10', 'gt'));
+for (const id of ['student_10149', 'student_10150']) {
+  assert.equal(glEqDec8.has(id), true);
+  assert.equal(glBeforeDec10.has(id), true);
+  assert.equal(glAfterDec10.has(id), false);
+}
+
 console.log(
-  `[PASS] Roster metadata verified (${baseStudents.length} base, ${alts.length} alts, ${npcs.length} NPCs; alt-specific weapons confirmed)`
+  `[PASS] Roster metadata verified (${baseStudents.length} base, ${alts.length} alts, ${npcs.length} NPCs; Kokoro & Kotone global 2026-12-08)`
 );
 
 // 2. GL Date filter rules: JP-only students count as +Infinity (future), NPCs ignored
