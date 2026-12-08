@@ -239,6 +239,7 @@ export class RoomManager {
       options: {
         includeNpc: true,
         includeJp: true,
+        includeAlts: false,
         secretMode: 'random',
         guessMode: 'sudden_death',
       },
@@ -526,6 +527,10 @@ export class RoomManager {
     }
     if (nextOptions.includeJp !== undefined && nextOptions.includeJp !== opts.includeJp) {
       opts.includeJp = nextOptions.includeJp;
+      changed = true;
+    }
+    if (nextOptions.includeAlts !== undefined && nextOptions.includeAlts !== opts.includeAlts) {
+      opts.includeAlts = nextOptions.includeAlts;
       changed = true;
     }
     if (nextOptions.secretMode !== undefined && nextOptions.secretMode !== opts.secretMode) {

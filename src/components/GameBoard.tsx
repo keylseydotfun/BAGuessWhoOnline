@@ -661,6 +661,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           eliminatedSet={eliminatedSet}
           phase={phase}
           includeNpc={options.includeNpc}
+          includeAlts={options.includeAlts}
           secretConfirmed={me.secretConfirmed}
           undoCount={undoStack.length}
           mobileOpen={mobileSidebarOpen}

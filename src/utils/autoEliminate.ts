@@ -28,6 +28,11 @@ export function getClubDisplayName(char: Character, lang: Language): string | nu
   return lang === 'ja' ? char.club_name_jp || char.club_name : char.club_name;
 }
 
+export function getAltTypeDisplayName(char: Character, lang: Language): string | null {
+  if (!char.is_alt) return null;
+  return lang === 'ja' ? char.alt_type_jp || char.alt_type : char.alt_type;
+}
+
 const WEAPON_TYPE_LABELS: Record<string, { en: string; ja: string }> = {
   AR: { en: 'AR (Assault Rifle)', ja: 'AR（アサルトライフル）' },
   SR: { en: 'SR (Sniper Rifle)', ja: 'SR（スナイパーライフル）' },
@@ -67,6 +72,9 @@ export function matchesCharSearch(
     char.name,
     char.display_name_jp,
     char.short_name,
+    char.base_character_name || '',
+    char.alt_type || '',
+    char.alt_type_jp || '',
     char.school,
     schoolLabelEn,
     schoolLabelJp,
@@ -209,6 +217,35 @@ export function getNpcMatches(
     .filter((c) => {
       if (eliminatedSet.has(c.id)) return false;
       return mode === 'npcs' ? c.is_npc === true : c.is_npc === false;
+    })
+    .map((c) => c.id);
+}
+
+export function getAltMatches(
+  activeChars: Character[],
+  eliminatedSet: Set<string>,
+  mode: 'alts' | 'non_alts'
+): string[] {
+  return activeChars
+    .filter((c) => {
+      if (eliminatedSet.has(c.id)) return false;
+      return mode === 'alts' ? c.is_alt === true : c.is_alt === false;
+    })
+    .map((c) => c.id);
+}
+
+export function getAltTypeMatches(
+  activeChars: Character[],
+  eliminatedSet: Set<string>,
+  altType: string | null,
+  mode: 'same' | 'other' = 'same'
+): string[] {
+  if (!altType) return [];
+  return activeChars
+    .filter((c) => {
+      if (eliminatedSet.has(c.id)) return false;
+      const isMatch = c.is_alt && c.alt_type === altType;
+      return mode === 'same' ? isMatch : !isMatch;
     })
     .map((c) => c.id);
 }

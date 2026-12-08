@@ -32,10 +32,12 @@ export function getActiveCharacters(options = {}) {
   const roster = getRoster();
   const includeNpc = options.includeNpc !== false;
   const includeJp = options.includeJp !== false;
+  const includeAlts = options.includeAlts === true;
 
   return roster.characters.filter((c) => {
     if (c.enabled === false) return false;
     if (!includeNpc && c.is_npc) return false;
+    if (!includeAlts && c.is_alt) return false;
     if (!includeJp && c.source === 'jp') return false;
     return true;
   });

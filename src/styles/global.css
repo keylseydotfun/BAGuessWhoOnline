@@ -1863,6 +1863,12 @@ select {
   color: #ffffff;
 }
 
+.badge-alt {
+  background: #ede9fe;
+  color: #6d28d9;
+  border-color: #6d28d9;
+}
+
 .badge-eliminated {
   background: #fee2e2;
   color: #b91c1c;
@@ -2128,6 +2134,12 @@ select {
   line-height: 1.35;
   color: #075985;
   font-weight: 600;
+}
+
+.auto-divider {
+  border: none;
+  border-top: 1.5px dashed #cbd5e1;
+  margin: 2px 0;
 }
 
 .auto-safeguard-note {
@@ -2407,23 +2419,40 @@ select {
   z-index: 2;
 }
 
-.ba-card-tag {
+.ba-card-tags {
   position: absolute;
   top: 6px;
   left: 6px;
-  z-index: 3;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  max-width: calc(100% - 34px);
+  pointer-events: none;
+}
+
+.ba-card-tag {
   font-family: var(--font-display);
-  font-size: 0.58rem;
+  font-size: 0.56rem;
   font-weight: 800;
   padding: 2px 6px;
   border-radius: 999px;
   border: 1.5px solid #1d2b44;
   color: #ffffff;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   pointer-events: none;
 }
 
 .ba-card-tag.tag-jp {
   background: #e11d48;
+}
+
+.ba-card-tag.tag-alt {
+  background: #7c3aed;
 }
 
 .ba-card-tag.tag-npc {
@@ -3323,12 +3352,57 @@ select {
 }
 
 .avatar-pick-thumb {
+  position: relative;
   width: 62px;
   height: 62px;
   border-radius: 10px;
   border: 2px solid #1d2b44;
   overflow: hidden;
   background: #e2f0ff;
+}
+
+.avatar-alt-chip {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  bottom: 2px;
+  font-style: normal;
+  font-family: var(--font-display);
+  font-size: 0.54rem;
+  font-weight: 800;
+  line-height: 1.15;
+  padding: 1px 4px;
+  border-radius: 5px;
+  background: rgba(109, 40, 217, 0.9);
+  color: #ffffff;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.profile-category-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.profile-cat-btn {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 2px solid #1d2b44;
+  background: #ffffff;
+  color: var(--ba-navy);
+  font-family: var(--font-display);
+  font-size: 0.74rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.profile-cat-btn.is-active {
+  background: var(--ba-navy);
+  color: var(--ba-yellow);
 }
 
 .avatar-pick-thumb img {

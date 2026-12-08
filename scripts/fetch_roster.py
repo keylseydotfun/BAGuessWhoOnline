@@ -168,6 +168,13 @@ NPC_AFFILIATION_JP = {
 
 COLLAB_SCHOOLS = {"Tokiwadai", "Sakugawa", "ETC"}
 
+ALT_TYPE_NORMALIZE: dict[str, str] = {
+    "Battle": "Armed",
+    "Riding": "Cycling",
+    "Pajama": "Pajamas",
+    "Idol": "Pop Idol",
+}
+
 FRAMING_OVERRIDES: dict[str, dict[str, float]] = {
     "Asakusa Natsuki": {"focal_x": 26.5, "focal_y": 54.0, "scale": 1.45},
     "Beatrice": {"focal_x": 41.0, "focal_y": 18.0, "scale": 1.12},
@@ -193,6 +200,13 @@ FRAMING_OVERRIDES: dict[str, dict[str, float]] = {
     "Nekozuka Hibiki": {"focal_x": 42.0, "focal_y": 24.0, "scale": 1.02},
     "Konuri Maki": {"focal_x": 56.0, "focal_y": 24.0, "scale": 1.02},
     "Kurosaki Koyuki": {"focal_x": 56.0, "focal_y": 24.0, "scale": 1.02},
+    "Izayoi Nonomi (Swimsuit)": {"focal_x": 47.0, "focal_y": 12.0, "scale": 1.28},
+    "Okusora Ayane (Swimsuit)": {"focal_x": 47.5, "focal_y": 12.0, "scale": 1.32},
+    "Hinomiya Chinatsu (Hot Spring)": {"focal_x": 56.5, "focal_y": 15.0, "scale": 1.42},
+    "Shirasu Azusa (Swimsuit)": {"focal_x": 48.0, "focal_y": 44.0, "scale": 1.42},
+    "Akeboshi Himari (Armed)": {"focal_x": 61.5, "focal_y": 0.0, "scale": 1.75},
+    "Kosaka Wakamo (Swimsuit)": {"focal_x": 54.0, "focal_y": 34.0, "scale": 1.38},
+    "Mizuha Mimori (Swimsuit)": {"focal_x": 53.0, "focal_y": 42.0, "scale": 1.48},
 }
 
 EXCLUDED_SPECIAL_NPCS = {
@@ -401,9 +415,12 @@ def generate_avatar_from_sprite(
     bg.save(dest_path, format="WEBP", quality=WEBP_QUALITY, method=6)
 
 
-def fetch_wiki_release_dates(session: requests.Session) -> dict[int, tuple[str | None, str | None]]:
+def fetch_wiki_release_dates(
+    session: requests.Session,
+) -> tuple[dict[int, tuple[str | None, str | None]], dict[str, tuple[str | None, str | None]]]:
     print("-> Fetching JP/Global release dates from Blue Archive Wiki...")
     dates_by_id: dict[int, tuple[str | None, str | None]] = {}
+    dates_by_wikiname: dict[str, tuple[str | None, str | None]] = {}
     try:
         query = "bucket('characters').select('id','wikiname','release_date','release_date_gl').limit(500).run()"
         resp = session.get(
@@ -420,10 +437,13 @@ def fetch_wiki_release_dates(session: requests.Session) -> dict[int, tuple[str |
             jp = clean_optional_field(str(row.get("release_date") or ""))
             gl = clean_optional_field(str(row.get("release_date_gl") or ""))
             dates_by_id[int(sid)] = (jp, gl)
+            wikiname = clean_optional_field(str(row.get("wikiname") or ""))
+            if wikiname:
+                dates_by_wikiname[wikiname.lower()] = (jp, gl)
         print(f"   Retrieved {len(dates_by_id)} release date records from wiki.")
     except Exception as exc:
         print(f"   [WARN] Could not fetch dates via bucket API ({exc}).")
-    return dates_by_id
+    return dates_by_id, dates_by_wikiname
 
 
 def fetch_playable_students(
@@ -431,7 +451,8 @@ def fetch_playable_students(
     club_loc_en: dict[str, str],
     school_loc_jp: dict[str, str],
     club_loc_jp: dict[str, str],
-    release_dates: dict[int, tuple[str | None, str | None]],
+    release_dates_by_id: dict[int, tuple[str | None, str | None]],
+    release_dates_by_name: dict[str, tuple[str | None, str | None]],
 ) -> tuple[list[dict[str, Any]], set[str]]:
     print("-> Downloading SchaleDB student data (EN + JP)...")
     r_en = session.get(SCHALEDB_EN_URL, timeout=30)
@@ -450,11 +471,18 @@ def fetch_playable_students(
 
     selected: list[dict[str, Any]] = []
     playable_names_lower: set[str] = set()
+    seen_raw_names: set[str] = set()
 
     for sid, s in sorted(merged.items(), key=lambda kv: int(kv[0])):
         raw_name = (s.get("Name") or "").strip()
-        if not raw_name or "(" in raw_name or ")" in raw_name:
+        if not raw_name:
             continue
+
+        # Deduplicate dual-stance entries sharing the exact same student name (e.g. Hoshino (Armed) 10098/10099)
+        raw_name_key = raw_name.lower()
+        if raw_name_key in seen_raw_names:
+            continue
+        seen_raw_names.add(raw_name_key)
 
         is_released = s.get("IsReleased") or [True, False, False]
         jp_released = bool(is_released[0]) if len(is_released) > 0 else True
@@ -469,33 +497,58 @@ def fetch_playable_students(
         family_name = (s.get("FamilyName") or "").strip()
         personal_name = (s.get("PersonalName") or "").strip()
 
-        if raw_name == "Shiroko*Terror":
-            display_name = "Shiroko Terror"
-            short_name = "Shiroko Terror"
-        elif family_name and personal_name:
-            display_name = f"{family_name} {personal_name}"
-            short_name = personal_name
-        else:
-            display_name = raw_name.replace("*", " ")
-            short_name = display_name
-
-        # Japanese name from jp_data
         jp_entry = jp_data.get(str(sid), s)
         jp_raw_name = (jp_entry.get("Name") or "").strip()
         jp_family = (jp_entry.get("FamilyName") or "").strip()
         jp_personal = (jp_entry.get("PersonalName") or "").strip()
-        if raw_name == "Shiroko*Terror":
-            display_name_jp = jp_raw_name or "シロコ＊テラー"
-        elif jp_family and jp_personal:
-            display_name_jp = f"{jp_family} {jp_personal}"
+
+        m_alt = re.search(r"\(([^)]+)\)", raw_name)
+        is_alt = bool(m_alt)
+
+        if is_alt and m_alt:
+            raw_alt_en = m_alt.group(1).strip()
+            alt_type: str | None = ALT_TYPE_NORMALIZE.get(raw_alt_en, raw_alt_en)
+
+            m_alt_jp = re.search(r"[（(]([^）)]+)[）)]", jp_raw_name)
+            alt_type_jp: str | None = m_alt_jp.group(1).strip() if m_alt_jp else alt_type
+
+            if family_name and personal_name:
+                base_character_name: str | None = f"{family_name} {personal_name}"
+            else:
+                base_character_name = raw_name[: m_alt.start()].strip()
+
+            display_name = f"{base_character_name} ({alt_type})"
+            short_name = f"{personal_name} ({alt_type})" if personal_name else display_name
+
+            if jp_family and jp_personal and alt_type_jp:
+                display_name_jp = f"{jp_family} {jp_personal}（{alt_type_jp}）"
+            else:
+                display_name_jp = jp_raw_name or display_name
         else:
-            display_name_jp = jp_raw_name or display_name
+            alt_type = None
+            alt_type_jp = None
+            base_character_name = None
+
+            if raw_name == "Shiroko*Terror":
+                display_name = "Shiroko Terror"
+                short_name = "Shiroko Terror"
+            elif family_name and personal_name:
+                display_name = f"{family_name} {personal_name}"
+                short_name = personal_name
+            else:
+                display_name = raw_name.replace("*", " ")
+                short_name = display_name
+
+            if raw_name == "Shiroko*Terror":
+                display_name_jp = jp_raw_name or "シロコ＊テラー"
+            elif jp_family and jp_personal:
+                display_name_jp = f"{jp_family} {jp_personal}"
+            else:
+                display_name_jp = jp_raw_name or display_name
 
         # Permanently exclude third-party collaboration characters (Railgun, Hatsune Miku, etc.)
         if school in COLLAB_SCHOOLS or "hatsune miku" in display_name.lower():
             continue
-
-        source = "global" if gl_released else "jp"
 
         raw_club = (s.get("Club") or "").strip()
         club_name = clean_optional_field(club_loc_en.get(raw_club, raw_club))
@@ -506,14 +559,20 @@ def fetch_playable_students(
         school_jp = school_loc_jp.get(school, SCHOOL_DISPLAY_NAMES_JP.get(school, school))
 
         sid_int = int(sid)
-        rd_jp, rd_gl = release_dates.get(sid_int, (None, None))
+        # Strictly look up dates for THIS exact character/alt (never inherit from base student)
+        rd_jp, rd_gl = release_dates_by_id.get(
+            sid_int, release_dates_by_name.get(raw_name_key, (None, None))
+        )
         if not gl_released:
             rd_gl = None
 
-        playable_names_lower.add(raw_name.lower())
-        if personal_name:
-            playable_names_lower.add(personal_name.lower())
-        playable_names_lower.add(display_name.lower())
+        source = "global" if (gl_released and rd_gl) else "jp"
+
+        if not is_alt:
+            playable_names_lower.add(raw_name.lower())
+            if personal_name:
+                playable_names_lower.add(personal_name.lower())
+            playable_names_lower.add(display_name.lower())
 
         selected.append(
             {
@@ -523,6 +582,10 @@ def fetch_playable_students(
                 "display_name_jp": display_name_jp,
                 "short_name": short_name,
                 "family_name": family_name,
+                "base_character_name": base_character_name,
+                "is_alt": is_alt,
+                "alt_type": alt_type,
+                "alt_type_jp": alt_type_jp,
                 "school": school,
                 "school_jp": school_jp,
                 "affiliation": club_name or "",
@@ -542,7 +605,9 @@ def fetch_playable_students(
             }
         )
 
-    print(f"   Retained {len(selected)} unique playable students (EN+JP).")
+    alt_count = sum(1 for item in selected if item["is_alt"])
+    base_count = len(selected) - alt_count
+    print(f"   Retained {len(selected)} playable students ({base_count} base + {alt_count} alts, EN+JP).")
     return selected, playable_names_lower
 
 
@@ -780,6 +845,10 @@ def fetch_wiki_npcs(
                 "display_name_jp": c["display_name_jp"],
                 "short_name": c["short_name"],
                 "family_name": c["family_name"],
+                "base_character_name": None,
+                "is_alt": False,
+                "alt_type": None,
+                "alt_type_jp": None,
                 "school": c["school"],
                 "school_jp": c["school_jp"],
                 "affiliation": c["affiliation"],
@@ -894,6 +963,10 @@ def prepare_all_assets(
             "display_name_jp": item["display_name_jp"],
             "short_name": item["short_name"],
             "family_name": item.get("family_name", ""),
+            "base_character_name": item.get("base_character_name"),
+            "is_alt": bool(item.get("is_alt", False)),
+            "alt_type": item.get("alt_type"),
+            "alt_type_jp": item.get("alt_type_jp"),
             "school": item["school"],
             "school_jp": item["school_jp"],
             "affiliation": item.get("affiliation", ""),
@@ -1057,9 +1130,9 @@ def main() -> None:
     school_loc_jp: dict[str, str] = loc_jp_json.get("School", {})
     club_loc_jp: dict[str, str] = loc_jp_json.get("Club", {})
 
-    release_dates = fetch_wiki_release_dates(session)
+    release_dates_by_id, release_dates_by_name = fetch_wiki_release_dates(session)
     playable, playable_names_lower = fetch_playable_students(
-        session, club_loc_en, school_loc_jp, club_loc_jp, release_dates
+        session, club_loc_en, school_loc_jp, club_loc_jp, release_dates_by_id, release_dates_by_name
     )
     npcs, excluded_npcs = fetch_wiki_npcs(session, playable_names_lower)
 
@@ -1070,7 +1143,9 @@ def main() -> None:
     processed.sort(
         key=lambda x: (
             order_index.get(x["school"], 999),
-            sort_key_name(x["name"]),
+            sort_key_name(x["base_character_name"] or x["name"]),
+            1 if x["is_alt"] else 0,
+            sort_key_name(x["alt_type"] or ""),
         )
     )
 
@@ -1114,13 +1189,31 @@ def main() -> None:
         c["avatar"] for c in processed if not (ROOT_DIR / "public" / c["avatar"]).is_file()
     ]
 
+    alts_list = [c for c in processed if c["is_alt"]]
+    base_list = [c for c in processed if not c["is_alt"] and not c["is_npc"]]
+    npc_list = [c for c in processed if c["is_npc"]]
+    alt_type_counts: dict[str, int] = {}
+    for a in alts_list:
+        at = a["alt_type"] or "Unknown"
+        alt_type_counts[at] = alt_type_counts.get(at, 0) + 1
+    missing_alt_jp_dates = [a["name"] for a in alts_list if not a["release_date_jp"]]
+    jp_only_alts = [a["name"] for a in alts_list if not a["release_date_global"]]
+    wide_alts = [(a["name"], a["aspect_ratio"]) for a in alts_list if a["aspect_ratio"] > 1.35]
+
     print("\n" + "=" * 72)
     print("ROSTER COLLECTION REPORT — BLUE ARCHIVE GUESS WHO")
     print("=" * 72)
-    print(f"Total characters: {len(processed)}")
+    print(f"Total characters: {len(processed)} ({len(base_list)} base + {len(alts_list)} alts + {len(npc_list)} NPCs)")
     print(f"  - Missing sprites : {len(missing_sprites)}")
     print(f"  - Missing avatars : {len(missing_avatars)}")
     print(f"  - Excluded NPCs   : {len(excluded_npcs)}")
+    print(f"Alts breakdown by alt_type ({len(alt_type_counts)} types):")
+    for at, cnt in sorted(alt_type_counts.items(), key=lambda kv: (-kv[1], kv[0])):
+        print(f"  - {at:18s}: {cnt}")
+    print(f"Alts without JP release date   : {len(missing_alt_jp_dates)} {missing_alt_jp_dates}")
+    print(f"Alts without GL release date   : {len(jp_only_alts)} (JP-only)")
+    if wide_alts:
+        print(f"Wide alt sprites (AR > 1.35)   : {wide_alts}")
     print("=" * 72)
 
     if missing_sprites or missing_avatars:
