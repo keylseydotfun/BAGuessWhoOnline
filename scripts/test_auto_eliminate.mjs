@@ -260,6 +260,39 @@ assert.equal(
   filterChars({ glYearFilter: '2026', schoolFilter: 'Odyssey' }).some((c) => c.id === 'student_10149'),
   true
 );
-console.log('[PASS] Board visual display filters (AND logic across all criteria) verified');
+
+// 7. Endou Shimiko (Magical) JP-only alt checks (student_10155)
+const shimikoMagical = chars.find((c) => c.id === 'student_10155');
+assert.ok(shimikoMagical, 'Expected Endou Shimiko (Magical) (student_10155) in roster');
+assert.equal(shimikoMagical.name, 'Endou Shimiko (Magical)');
+assert.equal(shimikoMagical.display_name_jp, '円堂 シミコ（マジカル）');
+assert.equal(shimikoMagical.base_character_name, 'Endou Shimiko');
+assert.equal(shimikoMagical.is_alt, true);
+assert.equal(shimikoMagical.alt_type, 'Magical');
+assert.equal(shimikoMagical.alt_type_jp, 'マジカル');
+assert.equal(shimikoMagical.school, 'Trinity');
+assert.equal(shimikoMagical.club_name, 'Library Committee');
+assert.equal(shimikoMagical.weapon_type, 'AR');
+assert.equal(shimikoMagical.release_date_jp, '2026-12-09');
+assert.equal(shimikoMagical.release_date_global, null);
+assert.equal(shimikoMagical.source, 'jp');
+assert.equal(glAfterIds.has('student_10155'), true);
+assert.equal(glBeforeIds.has('student_10155'), false);
+assert.equal(
+  filterChars({
+    outfitFilter: 'ALT:Magical',
+    schoolFilter: 'Trinity',
+    regionFilter: 'jp',
+    glYearFilter: 'UNRELEASED',
+    jpYearFilter: '2026',
+  }).some((c) => c.id === 'student_10155'),
+  true
+);
+assert.equal(
+  filterChars({ regionFilter: 'global' }).some((c) => c.id === 'student_10155'),
+  false
+);
+
+console.log('[PASS] Board visual display filters & Endou Shimiko (Magical) verified');
 
 console.log('\nALL AUTO-ELIMINATE UNIT TESTS PASSED!');
