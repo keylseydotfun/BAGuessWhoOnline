@@ -40,7 +40,7 @@ const baseStudents = playable.filter((c) => !c.is_alt);
 const alts = playable.filter((c) => c.is_alt);
 const npcs = chars.filter((c) => c.is_npc);
 
-assert.equal(baseStudents.length, 148, 'Expected 148 base students');
+assert.equal(baseStudents.length, 150, 'Expected 150 base students');
 assert.ok(alts.length >= 125, `Expected >= 125 alts, got ${alts.length}`);
 assert.equal(npcs.length, 56, 'Expected 56 NPCs');
 
@@ -294,5 +294,59 @@ assert.equal(
 );
 
 console.log('[PASS] Board visual display filters & Endou Shimiko (Magical) verified');
+
+// 8. Hida Ikumi (student_10156) & Makabe Mami (student_20065) — JP 2026-12-23, Gardening Club
+for (const [id, expectedName, expectedJp, expectedWeapon] of [
+  ['student_10156', 'Hida Ikumi', '肥田 イクミ', 'SMG'],
+  ['student_20065', 'Makabe Mami', '真壁 マミ', 'MG'],
+]) {
+  const entry = chars.find((c) => c.id === id);
+  assert.ok(entry, `Expected ${expectedName} (${id}) in roster`);
+  assert.equal(entry.name, expectedName);
+  assert.equal(entry.display_name_jp, expectedJp);
+  assert.equal(entry.is_alt, false);
+  assert.equal(entry.is_npc, false);
+  assert.equal(entry.school, 'Trinity');
+  assert.equal(entry.club_name, 'Gardening Club');
+  assert.equal(entry.club_name_jp, '園芸部');
+  assert.equal(entry.weapon_type, expectedWeapon);
+  assert.equal(entry.release_date_jp, '2026-12-23');
+  assert.equal(entry.release_date_global, null);
+  assert.equal(entry.source, 'jp');
+  assert.equal(glAfterIds.has(id), true);
+  assert.equal(glBeforeIds.has(id), false);
+  assert.equal(
+    filterChars({
+      schoolFilter: 'Trinity',
+      clubFilter: 'Gardening Club',
+      regionFilter: 'jp',
+      glYearFilter: 'UNRELEASED',
+    }).some((c) => c.id === id),
+    true
+  );
+}
+
+// 9. Kinugawa Kasumi (Swimsuit) (student_20061) — Global release 2026-12-22
+const kasumiSw = chars.find((c) => c.id === 'student_20061');
+assert.ok(kasumiSw, 'Expected Kinugawa Kasumi (Swimsuit) (student_20061) in roster');
+assert.equal(kasumiSw.name, 'Kinugawa Kasumi (Swimsuit)');
+assert.equal(kasumiSw.is_alt, true);
+assert.equal(kasumiSw.alt_type, 'Swimsuit');
+assert.equal(kasumiSw.school, 'Gehenna');
+assert.equal(kasumiSw.source, 'global');
+assert.equal(kasumiSw.release_date_global, '2026-12-22');
+const glEqDec22 = new Set(getDateMatches(chars, emptyElim, 'release_date_global', '2026-12-22', 'eq'));
+const glBeforeDec24 = new Set(getDateMatches(chars, emptyElim, 'release_date_global', '2026-12-24', 'lt'));
+const glAfterDec24 = new Set(getDateMatches(chars, emptyElim, 'release_date_global', '2026-12-24', 'gt'));
+assert.equal(glEqDec22.has('student_20061'), true);
+assert.equal(glBeforeDec24.has('student_20061'), true);
+assert.equal(glAfterDec24.has('student_20061'), false);
+assert.equal(
+  filterChars({ outfitFilter: 'ALT:Swimsuit', regionFilter: 'global', glYearFilter: '2026' }).some(
+    (c) => c.id === 'student_20061'
+  ),
+  true
+);
+console.log('[PASS] Hida Ikumi, Makabe Mami (JP 2026-12-23) & Kasumi (Swimsuit) (GL 2026-12-22) verified');
 
 console.log('\nALL AUTO-ELIMINATE UNIT TESTS PASSED!');

@@ -178,6 +178,16 @@ ALT_TYPE_NORMALIZE: dict[str, str] = {
 GLOBAL_RELEASE_OVERRIDES: dict[int, str] = {
     10149: "2026-12-08",  # Toumi Kokoro (Odyssey)
     10150: "2026-12-08",  # Fuchigami Kotone (Odyssey)
+    20061: "2026-12-22",  # Kinugawa Kasumi (Swimsuit) (Gehenna)
+}
+
+JP_RELEASE_OVERRIDES: dict[int, str] = {
+    10156: "2026-12-23",  # Hida Ikumi (Trinity)
+    20065: "2026-12-23",  # Makabe Mami (Trinity)
+}
+
+CLUB_NAME_FALLBACKS: dict[str, tuple[str, str]] = {
+    "GardeningClub": ("Gardening Club", "園芸部"),
 }
 
 FRAMING_OVERRIDES: dict[str, dict[str, float]] = {
@@ -556,8 +566,9 @@ def fetch_playable_students(
             continue
 
         raw_club = (s.get("Club") or "").strip()
-        club_name = clean_optional_field(club_loc_en.get(raw_club, raw_club))
-        club_name_jp = clean_optional_field(club_loc_jp.get(raw_club)) or club_name
+        fallback_en, fallback_jp = CLUB_NAME_FALLBACKS.get(raw_club, (None, None))
+        club_name = clean_optional_field(club_loc_en.get(raw_club)) or fallback_en or clean_optional_field(raw_club)
+        club_name_jp = clean_optional_field(club_loc_jp.get(raw_club)) or fallback_jp or club_name
         raw_weapon = clean_optional_field(str(s.get("WeaponType") or ""))
         weapon_type = raw_weapon.upper() if raw_weapon else None
 
@@ -568,6 +579,8 @@ def fetch_playable_students(
         rd_jp, rd_gl = release_dates_by_id.get(
             sid_int, release_dates_by_name.get(raw_name_key, (None, None))
         )
+        if not rd_jp and sid_int in JP_RELEASE_OVERRIDES:
+            rd_jp = JP_RELEASE_OVERRIDES[sid_int]
         if not gl_released:
             rd_gl = None
         if not rd_gl and sid_int in GLOBAL_RELEASE_OVERRIDES:

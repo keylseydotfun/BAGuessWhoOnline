@@ -1,12 +1,16 @@
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
+const ROSTER = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'data/roster.json'), 'utf8'));
+const EXPECTED_NO_ALTS = ROSTER.characters.filter((c) => c.enabled !== false && !c.is_alt).length;
+const EXPECTED_FULL = ROSTER.characters.filter((c) => c.enabled !== false).length;
 
 const PORT = 3095;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -171,21 +175,26 @@ try {
     assert.equal(state1.state.me.avatarId, 'student_10045');
     assert.equal(state1.state.options.includeAlts, false);
     const baseCount = state1.state.activeCount;
-    assert.ok(baseCount === 204, `Expected 204 chars with includeAlts=false, got ${baseCount}`);
+    assert.equal(
+      baseCount,
+      EXPECTED_NO_ALTS,
+      `Expected ${EXPECTED_NO_ALTS} chars with includeAlts=false, got ${baseCount}`
+    );
     assert.ok(!cleanNick.includes('<'));
     assert.ok(!cleanNick.includes('>'));
     assert.ok(!cleanNick.includes('\x00'));
     assert.ok(!cleanNick.includes('\u202E'));
     assert.ok(cleanNick.length <= 20);
 
-    // Toggle includeAlts -> activeCount increases, and disabling includeJp hides JP-only alts too
+    // Toggle includeAlts -> activeCount increases, and disabling includeJp hides JP-only alts/students while keeping global alts (e.g. Kasumi Swimsuit)
     c.send({ type: 'update_options', options: { includeAlts: true } });
     const stateWithAlts = await c.next(
       (m) => m.type === 'room_state' && m.state.options.includeAlts === true
     );
-    assert.ok(
-      stateWithAlts.state.activeCount > 320,
-      `Expected >320 active chars with includeAlts=true, got ${stateWithAlts.state.activeCount}`
+    assert.equal(
+      stateWithAlts.state.activeCount,
+      EXPECTED_FULL,
+      `Expected ${EXPECTED_FULL} active chars with includeAlts=true, got ${stateWithAlts.state.activeCount}`
     );
 
     c.send({ type: 'update_options', options: { includeJp: false } });
@@ -193,6 +202,9 @@ try {
       (m) => m.type === 'room_state' && m.state.options.includeJp === false
     );
     assert.ok(stateNoJp.state.activeCount < stateWithAlts.state.activeCount);
+    assert.equal(stateNoJp.state.activeCharacterIds.includes('student_20061'), true);
+    assert.equal(stateNoJp.state.activeCharacterIds.includes('student_10156'), false);
+    assert.equal(stateNoJp.state.activeCharacterIds.includes('student_20065'), false);
 
     // Reset back for remaining tests
     c.send({ type: 'update_options', options: { includeAlts: false, includeJp: true } });
